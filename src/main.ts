@@ -634,7 +634,7 @@ function onEvent(e: Event) {
     return;
   }
   if (e.kind === "permission" && e.permissionId) {
-    pendingPermission = { id: e.permissionId, title: e.text || "acción solicitada por Antigravity." };
+    pendingPermission = { id: e.permissionId, title: e.text || "acción solicitada por el proveedor." };
     render();
     return;
   }
@@ -2150,7 +2150,7 @@ function render() {
   }
   if (pendingPermission) {
     root.querySelector(".composer-wrap")?.insertAdjacentHTML("afterbegin",
-      `<section class="permission-request" role="alert" aria-label="Permiso de Antigravity">
+      `<section class="permission-request" role="alert" aria-label="Permiso del proveedor">
         <div><strong>Antigravity pide permiso.</strong><p>${esc(pendingPermission.title)}</p></div>
         <div class="permission-actions">
           <button type="button" data-action="deny-permission" ${answeringPermission ? "disabled" : ""}>Rechazar</button>

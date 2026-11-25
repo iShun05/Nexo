@@ -66,6 +66,7 @@ struct Member {
 
 pub(crate) struct Turn<'a> {
     pub cwd: PathBuf,
+    pub downloads: Option<PathBuf>,
     pub text: String,
     pub images: Vec<PathBuf>,
     pub model: Option<String>,
@@ -595,6 +596,7 @@ pub async fn provider_send(app: AppHandle, mut request: Request) -> Result<(), S
             let approve = |title: &str| ask_permission(&state, &cancel, title, &output);
             route.run(&Turn {
                 cwd,
+                downloads: app.path().download_dir().ok(),
                 text,
                 images: request.images.clone(),
                 model: model.clone(),
@@ -702,6 +704,7 @@ fn parallel_team(
                 };
                 let turn = Turn {
                     cwd: cwd.to_path_buf(),
+                    downloads: None,
                     text: format!("{base}\n\nTu tarea independiente: {role}. Trabaja en modo de lectura y devuelve el resultado de esta tarea."),
                     images: vec![],
                     model: model.clone(),
@@ -903,6 +906,7 @@ fn team(
             };
             let turn = Turn {
                 cwd: cwd.to_path_buf(),
+                downloads: None,
                 text: text.clone(),
                 images: vec![],
                 model: model.clone(),
@@ -1141,5 +1145,58 @@ mod tests {
             }
         ));
         assert_eq!(events.into_inner().unwrap(), vec!["paused", "resumed"]);
+    }
+}
+
+#[cfg(test)]
+mod live_ollama_validation {
+    use super::*;
+
+    #[test]
+    #[ignore = "requiere Ollama local y acceso a internet"]
+    fn ollama_uses_live_sources_and_permission_for_local_writes() {
+        let project = tempfile::tempdir().unwrap();
+        let downloads = tempfile::tempdir().unwrap();
+        let responses = std::cell::RefCell::new(Vec::new());
+        let output = |event| responses.borrow_mut().push(event);
+        let grants = std::cell::Cell::new(0);
+        let allow = |_: &str| {
+            grants.set(grants.get() + 1);
+            true
+        };
+        let mut turn = Turn {
+            cwd: project.path().into(),
+            downloads: Some(downloads.path().into()),
+            text: "busca por internet".into(),
+            images: vec![],
+            model: Some("qwen3:4b-agente".into()),
+            cancel: Arc::new(AtomicBool::new(false)),
+            history: vec![
+                json!({"role":"user","content":"Dime qué temperatura hace en Valencia, España, ahora."}),
+                json!({"role":"assistant","content":"Puedo ofrecer una estimación histórica."}),
+            ],
+            project_tools: true,
+            full_access: false,
+            approve: Some(&allow),
+            output: &output,
+        };
+        local::run(&turn, None).unwrap();
+        let events = responses.take();
+        assert!(events.iter().any(|event| event["activity"]["label"] == "consultar el tiempo actual" && event["activity"]["status"] == "done"), "{events:?}");
+        assert!(events.iter().any(|event| event["kind"] == "delta" && event["text"].as_str().unwrap().contains("open-meteo")), "{events:?}");
+        turn.history.clear();
+        turn.text = "Busca en internet documentación oficial sobre Rust cargo test. Dame una fuente que encuentres.".into();
+        local::run(&turn, None).unwrap();
+        let events = responses.take();
+        assert!(events.iter().any(|event| event["activity"]["label"] == "buscar en internet" && event["activity"]["status"] == "done"), "{events:?}");
+        turn.text = "Quiero que me crees el archivo hola.html en Descargas con este contenido exacto: <h1>Hola</h1>".into();
+        local::run(&turn, None).unwrap();
+        assert_eq!(fs::read_to_string(downloads.path().join("hola.html")).unwrap(), "<h1>Hola</h1>");
+        assert_eq!(grants.get(), 1);
+        turn.text = "Edita el archivo nota.txt del proyecto: reemplaza PENDIENTE por LISTO.".into();
+        fs::write(project.path().join("nota.txt"), "Estado: PENDIENTE").unwrap();
+        local::run(&turn, None).unwrap();
+        assert_eq!(fs::read_to_string(project.path().join("nota.txt")).unwrap(), "Estado: LISTO");
+        assert_eq!(grants.get(), 2);
     }
 }

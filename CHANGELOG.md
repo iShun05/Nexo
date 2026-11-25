@@ -1,5 +1,10 @@
 # Historial de Nexo
 
+## 0.7.11 — 2026-11-25
+
+- macOS: Ollama puede buscar en internet y consultar el tiempo actual desde Nexo en modo solo lectura. La actividad muestra la consulta y el modelo recibe resultados con enlaces a fuentes.
+- macOS: Ollama puede crear archivos de texto en el proyecto o en Descargas y editar fragmentos de archivos del proyecto con permiso puntual. La creación evita sobrescrituras.
+
 ## 0.7.10 — 2026-11-25
 
 - macOS: Ctrl+V pega texto del portapapeles en campos de edición y terminal.

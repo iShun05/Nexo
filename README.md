@@ -1,4 +1,4 @@
-# Nexo 0.7.10.
+# Nexo 0.7.11.
 
 Nexo reúne proyectos, chats, equipos de agentes y terminales. este paquete contiene el código fuente. el apartado de compilación indica cómo generar Nexo.app para Apple Silicon.
 
@@ -12,6 +12,7 @@ Nexo reúne proyectos, chats, equipos de agentes y terminales. este paquete cont
 
 | Versión | Plataforma | Cambios |
 | --- | --- | --- |
+| [0.7.11](https://github.com/iShun05/Nexo/releases/tag/v0.7.11) | macOS · Apple Silicon | Búsqueda web, tiempo actual y escritura de texto con Ollama. |
 | [0.7.10](https://github.com/iShun05/Nexo/releases/tag/v0.7.10) | macOS · Apple Silicon | Ctrl+V, búsqueda por contenido, pestañas, versiones de archivos y revisión de parches. |
 
 ## primer uso.
@@ -37,6 +38,10 @@ Nexo reúne proyectos, chats, equipos de agentes y terminales. este paquete cont
 - **Antigravity / Gemini** usa el ACP oficial y requiere Antigravity CLI 1.5.0 o posterior. abre `agy` para iniciar sesión con Google. el listado de modelos depende de tu plan y del servidor ACP.
 - **Ollama** detecta el catálogo del motor local en `127.0.0.1:11434`. debes tener instalado y cargado un modelo. si habilitas lectura del proyecto, un modelo compatible con herramientas puede listar carpetas y consultar archivos admitidos dentro del proyecto, con límites de tamaño y de llamadas.
 - **extensiones de proveedor** permite registrar un servidor local con API compatible con OpenAI, como LM Studio o llama.cpp, en una dirección como `http://127.0.0.1:1234/v1`. es un registro de conexiones, sin acceso a servidores externos mediante ese formulario.
+
+Para consultar internet con Ollama, escribe «busca en internet» seguido del tema. También puedes pedir la temperatura actual de una localidad. La consulta se envía a Bing u Open-Meteo y la respuesta se genera con el modelo local. Estos turnos funcionan en solo lectura y usan la pregunta actual y la anterior, sin herramientas de archivos.
+
+Para guardar desde el chat de Ollama, indica el nombre, el contenido y el destino. Puedes crear un archivo de texto en Descargas o en el proyecto. Con acceso de lectura al proyecto también puedes pedir que sustituya un fragmento exacto de un archivo de texto. Nexo pide **Permitir una vez** antes de cada escritura. Crear un archivo conserva cualquier archivo que ya tenga ese nombre.
 
 ## equipos.
 
