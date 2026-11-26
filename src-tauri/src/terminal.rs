@@ -114,12 +114,11 @@ fn command_for(
     }
     if let Some(command) = command {
         let (shell, _) = shell_program();
+        #[cfg(windows)]
+        let is_cmd = shell.to_ascii_lowercase().ends_with("cmd.exe");
         let mut builder = CommandBuilder::new(shell);
         #[cfg(windows)]
         {
-            let is_cmd = std::env::var("COMSPEC")
-                .map(|shell| shell.to_ascii_lowercase().ends_with("cmd.exe"))
-                .unwrap_or(true);
             if is_cmd {
                 builder.args(["/C", command]);
             } else {

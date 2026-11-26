@@ -56,6 +56,7 @@ fn copy_message_text(text: String) -> Result<(), String> {
         if status.success() {
             return Ok(());
         }
+        return Err("no se pudo escribir en el portapapeles.".into());
     }
     #[cfg(windows)]
     {
