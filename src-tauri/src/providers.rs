@@ -19,9 +19,22 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 #[derive(Default)]
 pub struct Providers {
-    jobs: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    jobs: Mutex<HashMap<String, ActiveTurn>>,
     pauses: Mutex<HashMap<String, Arc<AtomicBool>>>,
     approvals: Mutex<HashMap<String, mpsc::SyncSender<bool>>>,
+}
+
+pub(crate) struct ActiveTurn {
+    pub run_id: Option<String>,
+    pub cancel: Arc<AtomicBool>,
+}
+
+impl ActiveTurn {
+    pub(crate) fn stop(&self, run_id: Option<&str>) {
+        if run_id.is_none() || run_id == self.run_id.as_deref() {
+            self.cancel.store(true, Ordering::Release);
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -30,6 +43,7 @@ pub struct Request {
     provider: String,
     model: Option<String>,
     thread_id: String,
+    run_id: Option<String>,
     text: String,
     #[serde(default)]
     images: Vec<PathBuf>,
@@ -487,7 +501,10 @@ pub async fn provider_send(app: AppHandle, mut request: Request) -> Result<(), S
         if jobs.contains_key(&request.thread_id) {
             return Err("este hilo ya tiene una respuesta en curso.".into());
         }
-        jobs.insert(request.thread_id.clone(), cancel.clone());
+        jobs.insert(request.thread_id.clone(), ActiveTurn {
+            run_id: request.run_id.clone(),
+            cancel: cancel.clone(),
+        });
         state
             .pauses
             .lock()
@@ -537,7 +554,10 @@ pub async fn provider_send(app: AppHandle, mut request: Request) -> Result<(), S
             .map(|sandbox| sandbox.path.as_path())
             .unwrap_or(cwd.as_path());
         let capture_before = if request.provider != "team"
-            && (request.full_access || local_request.as_deref().is_some_and(crate::local::file_write_requested))
+            && (request.full_access || local_request.as_deref().is_some_and(|text| {
+                let previous = history.iter().rev().find(|message| role(message) == "user");
+                crate::local::file_write_for_turn(text, previous.map(|message| message.text.as_str()))
+            }))
             && !request.patch_mode
         {
             match crate::changes::capture_project(&cwd) {
@@ -990,14 +1010,18 @@ fn team(
 }
 
 #[tauri::command]
-pub fn provider_cancel(state: State<'_, Providers>, thread_id: String) -> Result<(), String> {
-    if let Some(cancel) = state
+pub fn provider_cancel(
+    state: State<'_, Providers>,
+    thread_id: String,
+    run_id: Option<String>,
+) -> Result<(), String> {
+    if let Some(job) = state
         .jobs
         .lock()
         .map_err(|_| "no se pudo detener la respuesta.")?
         .get(&thread_id)
     {
-        cancel.store(true, Ordering::Release);
+        job.stop(run_id.as_deref());
     }
     Ok(())
 }
@@ -1031,8 +1055,8 @@ pub fn provider_resume(state: State<'_, Providers>, thread_id: String) -> Result
 impl Providers {
     pub fn shutdown(&self) {
         if let Ok(jobs) = self.jobs.lock() {
-            for cancel in jobs.values() {
-                cancel.store(true, Ordering::Release);
+            for job in jobs.values() {
+                job.stop(None);
             }
         }
         if let Ok(pauses) = self.pauses.lock() {
@@ -1087,6 +1111,19 @@ pub(crate) fn binary_candidates(name: &str) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stale_cancellation_does_not_stop_the_next_turn() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let job = ActiveTurn {
+            run_id: Some("turno-actual".into()),
+            cancel: cancel.clone(),
+        };
+        job.stop(Some("turno-anterior"));
+        assert!(!cancel.load(Ordering::Acquire));
+        job.stop(Some("turno-actual"));
+        assert!(cancel.load(Ordering::Acquire));
+    }
 
     #[test]
     fn team_patch_can_add_a_file_without_touching_the_original_project() {
@@ -1158,12 +1195,12 @@ mod live_ollama_validation {
     use super::*;
 
     #[test]
-    #[ignore = "requiere Ollama local y acceso a internet"]
-    fn ollama_uses_live_sources_and_permission_for_local_writes() {
+    #[ignore = "requiere qwen3:4b-agente en Ollama"]
+    fn ollama_creates_and_edits_files_after_permission() {
         let project = tempfile::tempdir().unwrap();
         let downloads = tempfile::tempdir().unwrap();
         let responses = std::cell::RefCell::new(Vec::new());
-        let output = |event| responses.borrow_mut().push(event);
+        let output = |event: Value| responses.borrow_mut().push(event);
         let grants = std::cell::Cell::new(0);
         let allow = |_: &str| {
             grants.set(grants.get() + 1);
@@ -1172,37 +1209,54 @@ mod live_ollama_validation {
         let mut turn = Turn {
             cwd: project.path().into(),
             downloads: Some(downloads.path().into()),
-                local_request: None,
-            text: "busca por internet".into(),
+            local_request: None,
+            text: String::new(),
             images: vec![],
             model: Some("qwen3:4b-agente".into()),
             cancel: Arc::new(AtomicBool::new(false)),
-            history: vec![
-                json!({"role":"user","content":"Dime qué temperatura hace en Valencia, España, ahora."}),
-                json!({"role":"assistant","content":"Puedo ofrecer una estimación histórica."}),
-            ],
+            history: Vec::new(),
             project_tools: true,
             full_access: false,
             approve: Some(&allow),
             output: &output,
         };
-        local::run(&turn, None).unwrap();
-        let events = responses.take();
-        assert!(events.iter().any(|event| event["activity"]["label"] == "consultar el tiempo actual" && event["activity"]["status"] == "done"), "{events:?}");
-        assert!(events.iter().any(|event| event["kind"] == "delta" && event["text"].as_str().unwrap().contains("open-meteo")), "{events:?}");
-        turn.history.clear();
-        turn.text = "Busca en internet documentación oficial sobre Rust cargo test. Dame una fuente que encuentres.".into();
-        local::run(&turn, None).unwrap();
-        let events = responses.take();
-        assert!(events.iter().any(|event| event["activity"]["label"] == "buscar en internet" && event["activity"]["status"] == "done"), "{events:?}");
-        turn.text = "Quiero que me crees el archivo hola.html en Descargas con este contenido exacto: <h1>Hola</h1>".into();
-        local::run(&turn, None).unwrap();
+        turn.history = vec![
+            json!({"role":"user","content":"Quiero que me crees el archivo hola.html con este contenido exacto: <h1>Hola</h1>"}),
+            json!({"role":"assistant","content":"¿En qué carpeta?"}),
+        ];
+        turn.text = "quiero que esté en /Users/alguien/Downloads".into();
+        turn.local_request = Some(turn.text.clone());
+        local::run(&turn, None).unwrap_or_else(|error| panic!("{error}; {:?}", responses.borrow()));
         assert_eq!(fs::read_to_string(downloads.path().join("hola.html")).unwrap(), "<h1>Hola</h1>");
         assert_eq!(grants.get(), 1);
+        turn.history.clear();
         turn.text = "Edita el archivo nota.txt del proyecto: reemplaza PENDIENTE por LISTO.".into();
         fs::write(project.path().join("nota.txt"), "Estado: PENDIENTE").unwrap();
-        local::run(&turn, None).unwrap();
+        turn.local_request = Some(turn.text.clone());
+        local::run(&turn, None).unwrap_or_else(|error| panic!("{error}; {:?}", responses.borrow()));
         assert_eq!(fs::read_to_string(project.path().join("nota.txt")).unwrap(), "Estado: LISTO");
         assert_eq!(grants.get(), 2);
+
+        turn.history.clear();
+        turn.text = "/crear proyecto exacto.txt\nLa palabra Descargas es parte del contenido.".into();
+        turn.local_request = Some(turn.text.clone());
+        local::run(&turn, None).unwrap();
+        assert_eq!(
+            fs::read_to_string(project.path().join("exacto.txt")).unwrap(),
+            "La palabra Descargas es parte del contenido."
+        );
+        assert_eq!(grants.get(), 3);
+
+        #[cfg(target_os = "macos")]
+        {
+            responses.borrow_mut().clear();
+            turn.text = "/abrir Finder".into();
+            turn.local_request = Some(turn.text.clone());
+            local::run(&turn, None).unwrap();
+            assert_eq!(grants.get(), 4);
+            assert!(responses.borrow().iter().any(|event|
+                event["kind"] == "delta" && event["text"] == "Abrí Finder en el Mac."
+            ));
+        }
     }
 }

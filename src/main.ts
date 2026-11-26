@@ -120,6 +120,11 @@ type Event = {
   label?: string;
   state?: string;
 };
+type DictationEvent = {
+  session: number;
+  status: "listening" | "complete" | "error" | "cancelled";
+  text: string;
+};
 declare global {
   interface Window {
     __TAURI__?: {
@@ -130,9 +135,9 @@ declare global {
         ) => Promise<T>;
       };
       event: {
-        listen: (
+        listen: <T = Event>(
           name: string,
-          callback: (event: { payload: Event }) => void,
+          callback: (event: { payload: T }) => void,
         ) => Promise<() => void>;
       };
       dialog: {
@@ -238,6 +243,10 @@ let projects: Project[] = [],
   showSidebar = false,
   terminalOpen = false;
 let lastDraftSnapshot = "";
+let nextDictation = 0;
+let dictation: { session: number; phase: "requesting" | "listening" | "finishing" } | null = null;
+let dictationListener: Promise<() => void> | undefined;
+
 function keepDraft() {
   if (!threadId) return;
   const snapshot = draft || images.length ? JSON.stringify({text: draft, files: images}) : "";
@@ -252,6 +261,7 @@ function keepDraft() {
 
 function selectThread(id: string) {
   if (id === threadId) return;
+  cancelDictation();
   keepDraft();
   threadId = id;
   draft = "";
@@ -275,6 +285,8 @@ let remoteRequest: string | undefined;
 let connectionsOpen = false;
 let activeThreadId = "";
 let activeRunId = "";
+let responseStarting = false;
+let stopRequested = false;
 let showDashboard = false;
 let roadmapOpen = false;
 let connections: Connection[] = [];
@@ -507,6 +519,7 @@ async function applyPatch(message: Message, id: string, automatic: boolean, bloc
 }
 
 function openDashboard() {
+  cancelDictation();
   showDashboard = true;
   render();
   if (!connections.length) void probeConnections();
@@ -588,22 +601,94 @@ async function initialize() {
   }
   await refreshStatus();
 }
-let pendingStreamRender = false;
-let followStream = false;
+let streamFrame = 0;
+const pendingStreamUpdates = new Set<"reply" | "metrics" | "activity">();
+let bindAction: (element: HTMLElement) => void;
 
-function scheduleStreamRender(follow: boolean) {
-  followStream ||= follow;
-  if (pendingStreamRender) return;
-  pendingStreamRender = true;
-  window.setTimeout(() => {
-    pendingStreamRender = false;
-    const shouldFollow = followStream;
-    followStream = false;
-    if (!activeRunId) return;
-    const follow = threadId === activeThreadId && shouldFollow && isChatNearBottom();
-    render();
-    if (follow) scrollBottom();
-  }, 50);
+function syncLiveNode(current: ChildNode, next: ChildNode) {
+  if (current.isEqualNode(next)) return;
+  if (current instanceof Text && next instanceof Text) {
+    // Conservar el nodo de texto mantiene la selección de lo ya escrito.
+    if (next.data.startsWith(current.data)) current.appendData(next.data.slice(current.length));
+    else current.data = next.data;
+    return;
+  }
+  if (!(current instanceof Element && next instanceof Element && current.tagName === next.tagName)) {
+    current.replaceWith(next);
+    return;
+  }
+  for (const name of current.getAttributeNames()) {
+    if (!next.hasAttribute(name)) current.removeAttribute(name);
+  }
+  for (const name of next.getAttributeNames()) {
+    const value = next.getAttribute(name)!;
+    if (current.getAttribute(name) !== value) current.setAttribute(name, value);
+  }
+  const children = [...next.childNodes];
+  for (let i = 0; i < children.length; i++) {
+    if (i < current.childNodes.length) syncLiveNode(current.childNodes[i], children[i]);
+    else current.append(children[i]);
+  }
+  while (current.childNodes.length > children.length) current.lastChild!.remove();
+}
+
+function updateLiveRegion(element: Element | null, html: string) {
+  if (!element) return;
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  const next = template.content.firstElementChild;
+  if (!next) return;
+  syncLiveNode(element, next);
+  element.querySelectorAll<HTMLElement>("[data-action]").forEach(control => {
+    if (!control.onclick) bindAction(control);
+  });
+}
+
+function liveReply(): Message {
+  return { id: "stream", threadId, role: "assistant", text: streaming, provider: activeProvider, model: actualRunModel || activeModel };
+}
+
+function activityRegion(id: string) {
+  return `<div data-activity-for="${esc(id)}">${activityHtml(id)}</div>`;
+}
+
+function flushStreamUpdates() {
+  cancelAnimationFrame(streamFrame);
+  streamFrame = 0;
+  const scroll = document.querySelector<HTMLElement>(".chat-scroll");
+  if (activeRunId && threadId === activeThreadId && scroll) {
+    const follow = isChatAtBottom(scroll);
+    if (pendingStreamUpdates.has("reply")) {
+      updateLiveRegion(scroll.querySelector("[data-stream-reply]"), messageHtml(liveReply()));
+    }
+    if (pendingStreamUpdates.has("activity")) {
+      const region = scroll.querySelector(`[data-activity-for="${CSS.escape(activeRunId)}"]`);
+      updateLiveRegion(region, activityRegion(activeRunId));
+      region?.querySelectorAll<HTMLDetailsElement>("[data-run-details]").forEach(bindActivityDetails);
+    }
+    if (pendingStreamUpdates.has("metrics")) {
+      updateLiveRegion(document.querySelector(".usage-shortcut"), tokenShortcut());
+      updateLiveRegion(document.querySelector(".usage-overview"), usageHtml());
+    }
+    if (follow) scroll.scrollTop = scroll.scrollHeight;
+  }
+  pendingStreamUpdates.clear();
+}
+
+function scheduleStreamRender(update: "reply" | "metrics" | "activity") {
+  pendingStreamUpdates.add(update);
+  if (!streamFrame) streamFrame = requestAnimationFrame(flushStreamUpdates);
+}
+
+function refreshRunActivity() {
+  if (showDashboard) render();
+  else scheduleStreamRender("activity");
+}
+
+function bindActivityDetails(details: HTMLDetailsElement) {
+  details.ontoggle = () => {
+    if (details.isConnected) expandedActivity(details.dataset.runDetails || "", details.open);
+  };
 }
 
 function onEvent(e: Event) {
@@ -617,6 +702,10 @@ function onEvent(e: Event) {
     return;
   }
   if (!activeRunId || e.threadId !== activeThreadId) return;
+  if (stopRequested) {
+    if (e.kind === "delta") return;
+    if (e.kind === "done" || e.kind === "error") e = { ...e, kind: "done", cancelled: true };
+  }
   if (e.turnChanges) {
     const prior = conversationChanges.get(e.threadId);
     const current = e.turnChanges;
@@ -638,7 +727,7 @@ function onEvent(e: Event) {
   }
   if (e.kind === "modelUsed" && e.model) {
     actualRunModel = e.model;
-    render();
+    scheduleStreamRender("reply");
     return;
   }
   if (e.kind === "tokens" && e.tokens) {
@@ -652,7 +741,7 @@ function onEvent(e: Event) {
       contextWindow: e.tokens.contextWindow ?? (model ? windowsByModel.get(model) ?? null : null),
       last: e.tokens.last ?? (prior?.model === model ? prior?.last ?? null : null),
     });
-    if (e.threadId === threadId) scheduleStreamRender(false);
+    if (e.threadId === threadId) scheduleStreamRender("metrics");
     return;
   }
   if (activeProvider === "team") teamRun?.consume({ ...e, state: e.state === "paused" || e.state === "resumed" ? e.state : undefined });
@@ -669,7 +758,7 @@ function onEvent(e: Event) {
       status: "done",
       category: "tool",
     });
-    render();
+    refreshRunActivity();
     return;
   }
   if (e.kind === "permission" && e.permissionId) {
@@ -689,13 +778,10 @@ function onEvent(e: Event) {
       status: "done",
       category: "session",
     });
-    if (step(activeRunId, e.activity)) render();
+    if (step(activeRunId, e.activity)) refreshRunActivity();
     return;
   }
   if (e.kind === "delta") {
-    const area = document.querySelector<HTMLElement>(".chat-scroll");
-    const follow =
-      !area || area.scrollHeight - area.clientHeight - area.scrollTop < 90;
     if (!streaming) {
       step(activeRunId, {
         id: "request",
@@ -709,9 +795,10 @@ function onEvent(e: Event) {
         status: "running",
         category: "response",
       });
+      refreshRunActivity();
     }
     streaming += e.text || "";
-    scheduleStreamRender(follow);
+    scheduleStreamRender("reply");
   }
   if (e.kind === "started" && e.providerThreadId) {
     step(activeRunId, {
@@ -720,7 +807,7 @@ function onEvent(e: Event) {
       status: "done",
       category: "session",
     });
-    render();
+    refreshRunActivity();
     const t = threads.find((t) => t.id === e.threadId);
     if (t) t.providerThreadId = e.providerThreadId;
     providerSave = invoke("thread_set_provider", {
@@ -732,6 +819,8 @@ function onEvent(e: Event) {
     });
   }
   if (e.kind === "done") {
+    responseStarting = false;
+    flushStreamUpdates();
     pendingPermission = null;
     if (!e.cancelled) {
       step(activeRunId, {
@@ -802,7 +891,7 @@ function onEvent(e: Event) {
         busy = false;
         streaming = "";
         activeThreadId = "";
-        await reload();
+        await reload(id);
       } catch (err) {
         busy = false;
         activeThreadId = "";
@@ -812,6 +901,8 @@ function onEvent(e: Event) {
     })();
   }
   if (e.kind === "error") {
+    responseStarting = false;
+    flushStreamUpdates();
     pendingEdits.delete(e.threadId);
     pendingPermission = null;
     saveUsage();
@@ -832,7 +923,7 @@ function onEvent(e: Event) {
         provider,
         model: model || undefined,
       })
-        .then(reload)
+        .then(() => reload(e.threadId))
         .catch(() => {});
     }
     busy = false;
@@ -842,7 +933,7 @@ function onEvent(e: Event) {
     render();
   }
 }
-async function reload() {
+async function reload(completedThread: string) {
   try {
     const d = await invoke<{
       projects: Project[];
@@ -852,8 +943,10 @@ async function reload() {
     projects = d.projects;
     threads = d.threads;
     messages = d.messages;
+    const follow = completedThread === threadId && isChatAtBottom();
     render();
-    scrollBottom();
+    const scroll = document.querySelector<HTMLElement>(".chat-scroll");
+    if (follow && scroll) scroll.scrollTop = scroll.scrollHeight;
   } catch (e) {
     error = String(e);
     render();
@@ -922,6 +1015,100 @@ function announce(text: string) {
     feedback = "";
     render();
   }, 2600);
+}
+
+function cancelDictation() {
+  if (!dictation) return;
+  const { session } = dictation;
+  dictation = null;
+  void invoke("stop_dictation", { session, discard: true }).catch(() => {});
+}
+
+function dictationButton() {
+  const phase = dictation?.phase;
+  const label = phase === "requesting" ? "Cancelar dictado"
+    : phase === "listening" ? "Detener dictado"
+    : phase === "finishing" ? "Terminando el dictado"
+    : "Dictar mensaje";
+  const microphone = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3m-3 0h6"/></svg>`;
+  return `<button type="button" class="icon-button${phase ? " is-on" : ""}" data-action="dictate" aria-label="${label}" title="${label}" ${phase === "finishing" ? "disabled" : ""}>${phase === "listening" ? icon("stop", 18) : microphone}</button>`;
+}
+
+function dictationStatus() {
+  switch (dictation?.phase) {
+    case "requesting": return "Activando el micrófono…";
+    case "listening": return "Escuchando…";
+    case "finishing": return "Terminando el dictado…";
+    default: return "";
+  }
+}
+
+function onDictationEvent({ session, status, text }: DictationEvent) {
+  if (dictation?.session !== session) return;
+  if (status === "listening") {
+    dictation.phase = "listening";
+    render();
+    return;
+  }
+  dictation = null;
+  if (status === "error") {
+    error = text || "No se pudo completar el dictado.";
+  } else if (status === "complete") {
+    const words = text.trim();
+    if (!words) {
+      announce("No se ha detectado voz.");
+      return;
+    }
+    const separator = draft && !/\s$/.test(draft) ? " " : "";
+    draft += separator + words;
+    render();
+    const composer = $<HTMLTextAreaElement>(".composer textarea");
+    if (composer && document.activeElement === composer) composer.setSelectionRange(draft.length, draft.length);
+    return;
+  }
+  render();
+}
+
+async function toggleDictation(composer?: HTMLTextAreaElement | null) {
+  if (!composer || !threadId || dictation?.phase === "finishing") return;
+  composer.focus();
+  if (dictation?.phase === "requesting") {
+    cancelDictation();
+    render();
+    return;
+  }
+  if (dictation?.phase === "listening") {
+    const { session } = dictation;
+    dictation.phase = "finishing";
+    render();
+    try {
+      await invoke("stop_dictation", { session, discard: false });
+    } catch (reason) {
+      onDictationEvent({ session, status: "error", text: String(reason) });
+    }
+    return;
+  }
+  const session = ++nextDictation;
+  dictation = { session, phase: "requesting" };
+  error = "";
+  render();
+  try {
+    const events = window.__TAURI__?.event;
+    if (!events) throw new Error("El dictado está disponible en la aplicación Nexo para macOS.");
+    dictationListener ??= events.listen<DictationEvent>("dictation-event", ({ payload }) => onDictationEvent(payload))
+      .catch((reason) => {
+        dictationListener = undefined;
+        throw reason;
+      });
+    await dictationListener;
+    if (dictation?.session !== session) return;
+    await invoke("start_dictation", { session });
+    if (dictation?.session !== session) {
+      await invoke("stop_dictation", { session, discard: true });
+    }
+  } catch (reason) {
+    onDictationEvent({ session, status: "error", text: String(reason) });
+  }
 }
 
 async function localFolder(request: FolderRequest, text: string, id: string) {
@@ -1076,8 +1263,30 @@ function openBrowserPanel(initial = "") {
   if (initial) void run(initial);
 }
 
+async function cancelProvider(id: string, run: string, provider: string) {
+  try {
+    await invoke(provider === "codex" ? "codex_cancel" : "provider_cancel", { threadId: id, runId: run });
+  } catch (reason) {
+    if (activeRunId !== run) return;
+    stopRequested = false;
+    error = String(reason);
+    render();
+  }
+}
+
+function stopResponse() {
+  if (!busy || stopRequested || (!responseStarting && !activeRunId)) return;
+  stopRequested = true;
+  render();
+  if (activeRunId) void cancelProvider(activeThreadId, activeRunId, activeProvider);
+}
+
 async function send() {
-  if (busy || creatingFolder || messageDialog || !threadId || (!draft.trim() && !images.length)) return;
+  if (busy || creatingFolder || messageDialog || dictation || !threadId || (!draft.trim() && !images.length)) return;
+  if (/^\/(?:abrir|crear)(?:\s|$)/i.test(draft.trim()) && (selectedProvider !== "ollama" || requestPatch)) {
+    announce("Para /abrir y /crear, elige Ollama y desactiva Revisar parche.");
+    return;
+  }
   if (/^\/mac(?:\s|$)/.test(draft.trim())) {
     if (draft.trim() === "/mac") {
       openDesktop();
@@ -1165,6 +1374,8 @@ async function send() {
   draft = "";
   images = [];
   busy = true;
+  responseStarting = true;
+  stopRequested = false;
   activeThreadId = id;
   activePatchMode = selectionTurn ? false : requestPatch;
   requestPatch = false;
@@ -1180,6 +1391,7 @@ async function send() {
   if (lastMetrics && activeProvider !== "codex") tokensByThread.set(metricsKey, { ...lastMetrics, last: null, turn: null });
   streaming = "";
   error = "";
+  render();
   let saved = false;
   try {
     const m = await invoke<Message>("message_add", {
@@ -1194,12 +1406,18 @@ async function send() {
     messages.push(m);
     activeRunId = m.id;
     beginRun(m.id, providerLabel(activeProvider));
+    if (stopRequested) {
+      responseStarting = false;
+      onEvent({ threadId: id, kind: "done", cancelled: true });
+      return;
+    }
     render();
     if (threadId === id) scrollBottom();
     if (activeProvider === "codex")
       await invoke("codex_send", {
         request: {
           threadId: id,
+          runId: m.id,
           providerThreadId: threads.find((t) => t.id === id)?.providerThreadId,
           projectPath: projects.find(
             (p) => p.id === threads.find((t) => t.id === id)?.projectId,
@@ -1218,6 +1436,7 @@ async function send() {
           provider: activeProvider,
           model: activeModel || undefined,
           threadId: id,
+          runId: m.id,
           text,
           images: m.images || [],
           projectTools: !selectionTurn && includeContext,
@@ -1228,7 +1447,17 @@ async function send() {
           teamOptions: activeProvider === "team" ? teamOptions : undefined,
         },
       });
+    if (activeRunId === m.id) {
+      responseStarting = false;
+      // La orden anterior pudo llegar mientras el proveedor aún preparaba el turno.
+      if (stopRequested) await cancelProvider(id, m.id, activeProvider);
+    }
   } catch (e) {
+    responseStarting = false;
+    if (saved && stopRequested) {
+      onEvent({ threadId: id, kind: "done", cancelled: true });
+      return;
+    }
     pendingEdits.delete(id);
     if (!saved && threadId === id && !draft && !images.length) {
       draft = text;
@@ -1252,8 +1481,8 @@ async function pickImages() {
     render();
   }
 }
-function isChatNearBottom(area = document.querySelector<HTMLElement>(".chat-scroll")) {
-  return !area || area.scrollHeight - area.clientHeight - area.scrollTop < 90;
+function isChatAtBottom(area = document.querySelector<HTMLElement>(".chat-scroll")) {
+  return !!area && area.scrollHeight - area.clientHeight - area.scrollTop <= 2;
 }
 
 function scrollBottom() {
@@ -1845,6 +2074,8 @@ function inspectorHtml(p: Project | undefined, messageCount: number) {
 
 const skillCatalog = new Map<string, Promise<{name: string; description: string}[]>>();
 const localSlashCommands = [
+  { name: "abrir", description: "Abrir una aplicación del Mac con Ollama" },
+  { name: "crear", description: "Crear un archivo de texto con Ollama" },
   { name: "editar", description: "Editar una coincidencia exacta con Ollama" },
   { name: "test", description: "Generar un test interactivo en el chat" },
   { name: "mac", description: "Controlar aplicaciones con Codex y open-computer-use" },
@@ -2074,8 +2305,8 @@ function render() {
           .join(
             "",
           )}</div>${!p ? '<button class="start-project" data-action="new-project">elige una carpeta para comenzar →</button>' : ""}</div>`
-      : `<div class="messages">${current.map((m) => messageHtml(m)).join("")}${busy && threadId === activeThreadId ? messageHtml({ id: "stream", threadId, role: "assistant", text: streaming, provider: activeProvider, model: actualRunModel || activeModel }) : ""}</div>`
-  }</div></div><div id="terminal-slot"></div><div class="composer-wrap"><div class="composer"><textarea placeholder="escribe lo que tienes en mente..." aria-label="Escribe tu mensaje" rows="2">${esc(draft)}</textarea>${images.length ? `<div class="attachment-list">${images.map((path, i) => `<span class="attachment-chip">${imageAttachment(path) ? icon("image", 12) : ""} ${esc(attachmentName(path))}<button data-remove="${i}" aria-label="Quitar adjunto">${icon("close", 12)}</button></span>`).join("")}</div>` : ""}<div class="composer-footer"><div class="composer-picker"><button class="attach-button" data-action="attach" aria-label="Adjuntar archivos" title="Adjuntar archivos">${icon("plus", 19)}</button>${providerPicker()}${selectedProvider === "team" ? `<button type="button" class="picker-trigger" data-action="settings">${team.length} etapas ${icon("down", 11)}</button>` : modelPicker("chat")}</div><div class="composer-commit"><button type="button" class="icon-button" data-action="dictate" aria-label="Dictar mensaje" title="Dictar mensaje"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3m-3 0h6"/></svg></button>${p ? permissionControl() : ""}<button class="send-button" data-action="send" ${creatingFolder ? "disabled" : ""} ${!busy && !draft.trim() && !images.length ? "disabled" : ""} aria-label="${busy ? "Cancelar respuesta" : "Enviar mensaje"}" title="${busy ? "Detener respuesta" : "Enviar · Intro"}">${icon(busy ? "stop" : "up", 19)}</button></div></div></div><div class="composer-hint"><span>${creatingFolder ? "Nexo · creando carpeta…" : esc(providerLabel(selectedProvider)) + (status.authenticated ? " · listo" : " · sin conectar")}</span>${tokenShortcut()}</div></div></main>${inspect ? `<button class="inspector-scrim" data-action="details" type="button" aria-label="Cerrar detalles"></button>${inspectorHtml(p, current.length)}` : ""}${showSettings ? settingsHtml() : ""}${feedback ? `<div class="toast message-feedback" role="status">${esc(feedback)}</div>` : ""}${error && !showSettings ? `<div class="toast" role="alert">${esc(error)}${/operation not permitted|permission denied|acceso denegado|permiso denegado/i.test(error) ? '<button type="button" data-action="desktop">Revisar permisos</button>' : ""}<button data-action="dismiss" aria-label="Cerrar aviso">${icon("close", 14)}</button></div>` : ""}</div>`;
+      : `<div class="messages">${current.map((m) => messageHtml(m)).join("")}${busy && threadId === activeThreadId ? messageHtml(liveReply()) : ""}</div>`
+  }</div></div><div id="terminal-slot"></div><div class="composer-wrap"><div class="composer"><textarea placeholder="escribe lo que tienes en mente..." aria-label="Escribe tu mensaje" rows="2">${esc(draft)}</textarea>${images.length ? `<div class="attachment-list">${images.map((path, i) => `<span class="attachment-chip">${imageAttachment(path) ? icon("image", 12) : ""} ${esc(attachmentName(path))}<button data-remove="${i}" aria-label="Quitar adjunto">${icon("close", 12)}</button></span>`).join("")}</div>` : ""}<div class="composer-footer"><div class="composer-picker"><button class="attach-button" data-action="attach" aria-label="Adjuntar archivos" title="Adjuntar archivos">${icon("plus", 19)}</button>${providerPicker()}${selectedProvider === "team" ? `<button type="button" class="picker-trigger" data-action="settings">${team.length} etapas ${icon("down", 11)}</button>` : modelPicker("chat")}</div><div class="composer-commit">${dictationButton()}${p ? permissionControl() : ""}<button type="button" class="send-button" data-action="send" ${creatingFolder || (busy ? stopRequested || (!responseStarting && !activeRunId) : dictation || (!draft.trim() && !images.length)) ? "disabled" : ""} aria-label="${busy ? stopRequested ? "Deteniendo respuesta" : "Detener respuesta" : "Enviar mensaje"}" title="${busy ? stopRequested ? "Deteniendo respuesta" : "Detener respuesta" : "Enviar · Intro"}">${icon(busy ? "stop" : "up", 19)}</button></div></div></div><div class="composer-hint"><span role="status">${dictationStatus() || (busy && stopRequested ? "Deteniendo respuesta…" : creatingFolder ? "Nexo · creando carpeta…" : esc(providerLabel(selectedProvider)) + (status.authenticated ? " · listo" : " · sin conectar"))}</span>${tokenShortcut()}</div></div></main>${inspect ? `<button class="inspector-scrim" data-action="details" type="button" aria-label="Cerrar detalles"></button>${inspectorHtml(p, current.length)}` : ""}${showSettings ? settingsHtml() : ""}${feedback ? `<div class="toast message-feedback" role="status">${esc(feedback)}</div>` : ""}${error && !showSettings ? `<div class="toast" role="alert">${esc(error)}${/operation not permitted|permission denied|acceso denegado|permiso denegado/i.test(error) ? '<button type="button" data-action="desktop">Revisar permisos</button>' : ""}<button data-action="dismiss" aria-label="Cerrar aviso">${icon("close", 14)}</button></div>` : ""}</div>`;
   const search = $<HTMLInputElement>(".project-search");
   search?.addEventListener("input", () => {
     query = search.value;
@@ -2252,14 +2483,7 @@ function render() {
       });
     }
   }
-  root
-    .querySelectorAll<HTMLDetailsElement>("[data-run-details]")
-    .forEach((details) =>
-      details.addEventListener("toggle", () => {
-        if (details.isConnected)
-          expandedActivity(details.dataset.runDetails || "", details.open);
-      }),
-    );
+  root.querySelectorAll<HTMLDetailsElement>("[data-run-details]").forEach(bindActivityDetails);
   const accessSwitch = root.querySelector<HTMLInputElement>("#composer-access");
   if (accessSwitch) {
     accessSwitch.disabled = busy || requestPatch;
@@ -2283,7 +2507,7 @@ function render() {
     root.querySelector(".composer-wrap")?.insertAdjacentHTML("afterbegin",
       `<section class="permission-request" aria-label="Control del equipo"><span>${pauseRequested ? checkpoint?.state === "paused" ? `equipo en pausa · ${esc(checkpoint.label)}` : "el equipo se pausará al terminar el paso actual." : "equipo en marcha."}</span><div class="permission-actions"><button type="button" data-action="team-pause-run" ${teamControlPending ? "disabled" : ""}>${pauseRequested ? "Reanudar equipo" : "Pausar equipo"}</button></div></section>`);
   }
-  if (pendingPermission) {
+  if (pendingPermission && !stopRequested) {
     root.querySelector(".composer-wrap")?.insertAdjacentHTML("afterbegin",
       `<section class="permission-request" role="alert" aria-label="Permiso del proveedor">
         <div><strong>${esc(providerLabel(activeProvider))} pide permiso.</strong><p>${esc(pendingPermission.title)}</p></div>
@@ -2367,7 +2591,7 @@ function render() {
     keepDraft();
     sizeComposer();
     const b = $<HTMLButtonElement>(".send-button");
-    if (b && !busy) b.disabled = !draft.trim() && !images.length;
+    if (b && !busy) b.disabled = !!dictation || (!draft.trim() && !images.length);
   });
   textarea?.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
@@ -2419,9 +2643,8 @@ function render() {
       announce("Test guardado. Puedes editarlo y guardar versiones.");
     }
   } : undefined);
-  root.querySelectorAll<HTMLElement>("[data-action]").forEach(
-    (el) =>
-      (el.onclick = () => {
+  bindAction = (el) => {
+      el.onclick = () => {
         const popover = el.closest<HTMLDetailsElement>(".interface-popover");
         if (popover) popover.open = false;
         const a = el.dataset.action;
@@ -2442,10 +2665,7 @@ function render() {
           if (key) root.querySelector<HTMLElement>(`[data-picker="${key}"] summary`)?.focus();
         }
         if (a === "dictate") {
-          textarea?.focus();
-          void invoke<boolean>("start_dictation").then((started) => {
-            if (!started) announce("Con el cursor en el mensaje, pulsa la tecla de micrófono o tu atajo de Dictado de macOS.");
-          }).catch(() => announce("Usa el atajo de Dictado de macOS con el cursor en el mensaje."));
+          void toggleDictation(textarea);
           return;
         }
         if (a === "copy-inline") {
@@ -2622,14 +2842,7 @@ function render() {
         }
         if (a === "attach") void pickImages();
         if (a === "send") {
-          if (busy)
-            void invoke(
-              activeProvider === "codex" ? "codex_cancel" : "provider_cancel",
-              { threadId: activeThreadId },
-            ).catch((e) => {
-              error = String(e);
-              render();
-            });
+          if (busy) stopResponse();
           else void send();
         }
         if (a === "terminal") {
@@ -2733,8 +2946,9 @@ function render() {
               error = String(e);
               render();
             });
-      }),
-  );
+      };
+  };
+  root.querySelectorAll<HTMLElement>("[data-action]").forEach(bindAction);
   root.querySelectorAll<HTMLButtonElement>("[data-project-menu]").forEach(button => {
     const p = projects.find(project => project.id === button.dataset.projectMenu);
     if (!p) return;
@@ -2852,7 +3066,7 @@ function render() {
     jump.className = "chat-jump-bottom";
     jump.textContent = "Volver al último mensaje";
     scroll.after(jump);
-    const updateJump = () => { jump.hidden = isChatNearBottom(scroll); };
+    const updateJump = () => { jump.hidden = isChatAtBottom(scroll); };
     jump.onclick = () => scrollBottom();
     scroll.addEventListener("scroll", updateJump, { passive: true });
     updateJump();
@@ -2923,7 +3137,7 @@ function settingsHtml() {
   return `<div class="modal-backdrop"><section class="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title"><div class="modal-head"><div><h2 id="settings-title">ajustes.</h2></div><button class="icon-button" data-action="settings" aria-label="Cerrar">${icon("close", 18)}</button></div><label class="field-label">Apariencia<select id="theme-picker">${themes.map(([value, label]) => `<option value="${value}" ${theme === value ? "selected" : ""}>${label}</option>`).join("")}</select></label><label class="field-label">Tipografía<select id="interface-font">${fontChoices.map(([value, label]) => `<option value="${value}" ${fontChoice === value ? "selected" : ""}>${label}</option>`).join("")}</select></label><p>proveedor activo: <strong>${esc(providerLabel(selectedProvider))}</strong>.</p><div class="connection-box"><span class="status-dot ${status.authenticated ? "online" : ""}"></span><div><strong>${status.authenticated ? "Listo para usar" : status.installed ? "Requiere configuración" : "No disponible"}</strong><p>${esc(status.error || status.hint || (status.authenticated ? status.plan || "conexión disponible." : "comprueba que el proveedor esté instalado y configurado."))}</p></div></div>${selectedProvider === "team" ? teamEditor : `<div class="field-label">Modelo${models.length ? modelPicker("settings") : `<input id="settings-model-input" value="${esc(selectedModel)}" placeholder="ID del modelo (opcional)">`}</div>`}${selectedProvider === "ollama" || (selectedProvider === "team" && team.some((stage) => stage.provider === "ollama")) ? switchHtml("context-toggle", includeContext, "Permitir que Ollama lea archivos de texto del proyecto") : ""}${ext ? `<p class="usage-note">servidor: ${esc(ext.url || "")}</p><button class="settings-link" data-action="remove-extension">Eliminar conexión local</button>` : ""}${selectedProvider === "codex" && status.limits?.length ? `<div class="limits">${status.limits.map((l) => `<div><span>${esc(l.label)}</span><strong>${Math.round(l.usedPercent)} % usado${l.resetsAt ? ` · reinicia ${esc(new Date(l.resetsAt * 1000).toLocaleString("es"))}` : ""}</strong></div>`).join("")}</div>` : ""}<details class="extension-form"><summary>Añadir servidor local compatible con OpenAI</summary><label class="field-label">Nombre<input id="extension-name" placeholder="por ejemplo, servidor local"></label><label class="field-label">Dirección local<input id="extension-url" placeholder="http://127.0.0.1:1234/v1"></label><button class="connect-button" data-action="save-extension">Guardar servidor</button></details>${error ? `<div class="error" role="alert">${esc(error)}</div>` : ""}${selectedProvider === "codex" && status.installed && !status.authenticated ? '<button class="connect-button" data-action="login">Iniciar sesión en Codex →</button>' : ""}${selectedProvider === "claude" && status.installed && !status.authenticated ? '<button class="connect-button" data-action="login-claude">Conectar Claude Code</button>' : ""}${selectedProvider === "antigravity" && status.needsLogin ? '<button class="connect-button" data-action="login-antigravity">Conectar Google</button>' : ""}<button class="settings-link" data-action="refresh">Actualizar estado ${icon("arrow", 14)}</button><small>el uso y la facturación dependen del proveedor.</small></section></div>`;
 }
 function messageHtml(m: Message) {
-  return `<div class="message ${m.role}${m.id === foundMessageId ? " search-match" : ""}"><div class="message-avatar">${m.role === "assistant" ? icon("spark", 16) : "T"}</div><div class="message-body"><div class="message-heading"><div class="message-name">${m.role === "assistant" ? `${esc(providerLabel(m.provider || "codex"))} <span>${m.model ? `· ${esc(m.model)}` : "· asistente"}</span>` : "Tú"}</div>${messageMenu(m)}</div>${m.text ? `<div class="message-text ${m.role === "assistant" ? "message-markdown" : ""}">${m.role === "assistant" ? renderMessageMarkup(m.text, esc, m.id === "stream" ? undefined : m.id) : esc(m.text)}</div>` : m.id === "stream" ? '<div class="thinking"><span></span><span></span><span></span></div>' : ""}${(m.images || []).map((a) => `<div class="saved-attachment">${previews[a] ? `<img src="${esc(previews[a])}" alt="${esc(a.split("/").pop())}">` : `<span class="attachment-chip">${imageAttachment(a) ? icon("image", 13) : ""} ${esc(attachmentName(a))}</span>`}</div>`).join("")}${m.role === "assistant" && m.id !== "stream" && proposedPatch(m.text) ? `<button class="settings-link" data-action="review-patch" data-message="${esc(m.id)}">Revisar parche</button>` : ""}${m.role === "assistant" && m.id !== "stream" && suggestedDesktopAction(m.text) ? `<button class="settings-link" data-action="review-desktop" data-message="${esc(m.id)}">Revisar acción de escritorio</button>` : ""} ${receivedEdits.has(m.id) ? `<button type="button" class="settings-link" data-action="review-selection" data-message="${esc(m.id)}">Revisar propuesta de selección</button>` : ""} ${m.role === "user" ? activityHtml(m.id) : ""}</div></div>`;
+  return `<div ${m.id === "stream" ? "data-stream-reply" : ""} class="message ${m.role}${m.id === foundMessageId ? " search-match" : ""}"><div class="message-avatar">${m.role === "assistant" ? icon("spark", 16) : "T"}</div><div class="message-body"><div class="message-heading"><div class="message-name">${m.role === "assistant" ? `${esc(providerLabel(m.provider || "codex"))} <span>${m.model ? `· ${esc(m.model)}` : "· asistente"}</span>` : "Tú"}</div>${messageMenu(m)}</div>${m.text ? `<div class="message-text ${m.role === "assistant" ? "message-markdown" : ""}">${m.role === "assistant" ? renderMessageMarkup(m.text, esc, m.id === "stream" ? undefined : m.id) : esc(m.text)}</div>` : m.id === "stream" ? '<div class="thinking"><span></span><span></span><span></span></div>' : ""}${(m.images || []).map((a) => `<div class="saved-attachment">${previews[a] ? `<img src="${esc(previews[a])}" alt="${esc(a.split("/").pop())}">` : `<span class="attachment-chip">${imageAttachment(a) ? icon("image", 13) : ""} ${esc(attachmentName(a))}</span>`}</div>`).join("")}${m.role === "assistant" && m.id !== "stream" && proposedPatch(m.text) ? `<button class="settings-link" data-action="review-patch" data-message="${esc(m.id)}">Revisar parche</button>` : ""}${m.role === "assistant" && m.id !== "stream" && suggestedDesktopAction(m.text) ? `<button class="settings-link" data-action="review-desktop" data-message="${esc(m.id)}">Revisar acción de escritorio</button>` : ""} ${receivedEdits.has(m.id) ? `<button type="button" class="settings-link" data-action="review-selection" data-message="${esc(m.id)}">Revisar propuesta de selección</button>` : ""} ${m.role === "user" ? activityRegion(m.id) : ""}</div></div>`;
 }
 window.addEventListener("resize", () => { if (terminalOpen) placeTerminal(); });
 systemTheme.addEventListener("change", () => { if (theme === "system") setTheme(); });

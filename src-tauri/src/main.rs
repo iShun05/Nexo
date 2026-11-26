@@ -7,6 +7,7 @@ mod changes;
 mod claude;
 mod codex;
 mod desktop;
+mod dictation;
 mod documents;
 mod local;
 mod picker;
@@ -114,7 +115,8 @@ fn main() {
             storage::workspace_load,
             picker::pick_directory,
             picker::pick_images,
-            picker::start_dictation,
+            dictation::start_dictation,
+            dictation::stop_dictation,
             browser::browser_task,
             artifacts::create_obsidian_note,
             storage::image_preview,

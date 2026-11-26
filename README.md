@@ -1,4 +1,4 @@
-# Nexo 0.7.14.
+# Nexo 0.7.15.
 
 Nexo reúne proyectos, chats, equipos de agentes y terminales. este paquete contiene el código fuente. el apartado de compilación indica cómo generar Nexo.app para Apple Silicon.
 
@@ -12,6 +12,7 @@ Nexo reúne proyectos, chats, equipos de agentes y terminales. este paquete cont
 
 | Versión | Plataforma | Cambios |
 | --- | --- | --- |
+| [0.7.15](https://github.com/iShun05/Nexo/releases/tag/v0.7.15) **(actual)** | macOS · Apple Silicon | Chat durante la generación, cancelación, dictado y acciones confirmadas con Ollama. |
 | [0.7.14](https://github.com/iShun05/Nexo/releases/tag/v0.7.14) | macOS · Apple Silicon | Vista de plegado y guardado más fiable para Word. |
 | [0.7.13](https://github.com/iShun05/Nexo/releases/tag/v0.7.13) | macOS · Apple Silicon | Edición por fragmentos, recuperación de borradores, tablas y notas PDF. |
 | [0.7.12](https://github.com/iShun05/Nexo/releases/tag/v0.7.12) | macOS · Apple Silicon | Búsqueda y edición conjunta en Ollama. |
@@ -44,7 +45,7 @@ Nexo reúne proyectos, chats, equipos de agentes y terminales. este paquete cont
 
 Para consultar internet con Ollama, escribe «busca en internet» seguido del tema. También puedes pedir la temperatura actual de una localidad. La consulta se envía a Bing u Open-Meteo y la respuesta se genera con el modelo local. Estos turnos funcionan en solo lectura y usan la pregunta actual y la anterior, sin herramientas de archivos.
 
-Para guardar desde el chat de Ollama, indica el nombre, el contenido y el destino. Puedes crear un archivo de texto en Descargas o en el proyecto. Con acceso de lectura al proyecto también puedes pedir que sustituya un fragmento exacto de un archivo de texto. Nexo pide **Permitir una vez** antes de cada escritura. Crear un archivo conserva cualquier archivo que ya tenga ese nombre.
+Para guardar desde el chat de Ollama, indica el nombre, el contenido y el destino. Puedes crear un archivo de texto en Descargas o en el proyecto. Con acceso de lectura al proyecto también puedes pedir que sustituya un fragmento exacto de un archivo de texto. Nexo pide **Permitir una vez** antes de cada escritura. Crear un archivo conserva cualquier archivo que ya tenga ese nombre. Puedes indicar «mejor en Descargas» en el mensaje siguiente a una petición de creación. Para una escritura exacta, usa `/crear descargas hola.html` o `/crear proyecto hola.html` en la primera línea y el contenido a partir de la segunda. Para abrir una aplicación desde un chat de Ollama, prueba «Abre Obsidian» o `/abrir Nombre de la aplicación`. Nexo confirma cada apertura.
 
 ## equipos.
 
@@ -85,7 +86,7 @@ el resultado se genera en `src-tauri/target/aarch64-apple-darwin/release/bundle/
 
 ## Dictado, comandos y editor lateral
 
-- Usa el micrófono junto a Enviar para solicitar el dictado de macOS en el borrador. También puedes usar el atajo configurado en el sistema. **Escritorio y permisos** reúne los accesos a Dictado, Micrófono, Archivos y carpetas, Fotos y Acceso total al disco. macOS aplica los permisos desde Ajustes del Sistema.
+- Pulsa el micrófono junto a Enviar para dictar al borrador y vuelve a pulsarlo para terminar. macOS puede solicitar acceso al micrófono y al reconocimiento de voz en el primer uso. También puedes usar el atajo configurado en el sistema. **Escritorio y permisos** reúne los accesos a Dictado, Micrófono, Archivos y carpetas, Fotos y Acceso total al disco. macOS aplica los permisos desde Ajustes del Sistema.
 - Los bloques de código cerrados tienen **Copiar**. Los bloques de shell tienen **Ejecutar en Nexo** y se ejecutan en una pestaña PTY local nueva, desde la carpeta del proyecto activo.
 - En **Archivos**, pulsa el nombre del PDF o DOCX, o **Ver al lado**. El visor PDF permite cambiar de página y girar la página actual. Word muestra texto y permite ediciones puntuales. **Abrir en macOS** abre el documento en su aplicación asociada.
 - Escribe `/obsidian Carpeta/Nota.md` en la primera línea y el contenido debajo. Al enviar, selecciona la raíz de la bóveda. Nexo crea la nota sin sustituir archivos, verifica su contenido e intenta abrirla en Obsidian.

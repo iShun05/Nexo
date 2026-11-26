@@ -1,3 +1,4 @@
+use crate::providers::ActiveTurn;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
@@ -18,11 +19,12 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 const RPC_TIMEOUT: Duration = Duration::from_secs(30);
 const THREAD_TIMEOUT: Duration = Duration::from_secs(100);
+const INTERRUPT_TIMEOUT: Duration = Duration::from_secs(3);
 const POLL: Duration = Duration::from_millis(150);
 
 #[derive(Default)]
 pub struct CodexState {
-    jobs: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
+    jobs: Arc<Mutex<HashMap<String, ActiveTurn>>>,
     login_pending: Arc<AtomicBool>,
 }
 
@@ -30,6 +32,7 @@ pub struct CodexState {
 #[serde(rename_all = "camelCase")]
 pub struct SendRequest {
     thread_id: String,
+    run_id: Option<String>,
     provider_thread_id: Option<String>,
     project_path: String,
     text: String,
@@ -67,7 +70,7 @@ pub async fn codex_skills(
     tauri::async_runtime::spawn_blocking(move || {
         let storage = app.state::<crate::storage::Storage>();
         let (cwd, _) = storage.project_policy(&project_id)?;
-        let mut server = AppServer::start_with_mcp(Some(&cwd), &BTreeMap::new(), extensions)?
+        let mut server = AppServer::start_with_mcp(Some(&cwd), &BTreeMap::new(), extensions, None)?
             .ok_or("Codex CLI no está disponible.")?;
         let result = server.call("skills/list", json!({"cwds": [cwd]}))?;
         let mut seen = HashSet::new();
@@ -91,6 +94,7 @@ pub async fn codex_status(_app: AppHandle) -> Result<Value, String> {
 pub(crate) fn team_turn(turn: &crate::providers::Turn<'_>) -> Result<(), String> {
     let request = SendRequest {
         thread_id: String::new(),
+        run_id: None,
         provider_thread_id: None,
         project_path: turn.cwd.to_string_lossy().into_owned(),
         text: turn.text.clone(),
@@ -263,7 +267,10 @@ pub async fn codex_send(
         if active.contains_key(&request.thread_id) {
             return Err("ya hay un turno en curso en esta conversación.".into());
         }
-        active.insert(request.thread_id.clone(), cancel.clone());
+        active.insert(request.thread_id.clone(), ActiveTurn {
+            run_id: request.run_id.clone(),
+            cancel: cancel.clone(),
+        });
     }
     tauri::async_runtime::spawn_blocking(move || {
         let activity = |label: String, status: &str| {
@@ -308,6 +315,9 @@ pub async fn codex_send(
             active.remove(&request.thread_id);
         }
         let event = match result {
+            _ if cancel.load(Ordering::Acquire) => {
+                json!({"threadId": request.thread_id, "kind": "done", "cancelled": true})
+            }
             Ok(cancelled) => {
                 json!({"threadId": request.thread_id, "kind": "done", "cancelled": cancelled})
             }
@@ -319,13 +329,17 @@ pub async fn codex_send(
 }
 
 #[tauri::command]
-pub async fn codex_cancel(state: State<'_, CodexState>, thread_id: String) -> Result<(), String> {
+pub async fn codex_cancel(
+    state: State<'_, CodexState>,
+    thread_id: String,
+    run_id: Option<String>,
+) -> Result<(), String> {
     let active = state
         .jobs
         .lock()
         .map_err(|_| "no se pudo detener el turno.")?;
-    if let Some(cancel) = active.get(&thread_id) {
-        cancel.store(true, Ordering::Release);
+    if let Some(job) = active.get(&thread_id) {
+        job.stop(run_id.as_deref());
     }
     Ok(())
 }
@@ -509,10 +523,11 @@ fn run_turn(
         Some(&cwd),
         &request.mcp_approvals,
         request.full_access && !request.patch_mode && !request.ephemeral,
+        Some(cancel),
     )?
     .ok_or("instala Codex CLI para conectar tu cuenta de ChatGPT.")?;
     if let Some(name) = request.skill.as_deref() {
-        let catalog = server.call("skills/list", json!({"cwds": [cwd]}))?;
+        let catalog = server.call_with_cancel("skills/list", json!({"cwds": [cwd]}), Some(cancel))?;
         let mut matches = catalog["data"]
             .as_array()
             .into_iter()
@@ -533,7 +548,7 @@ fn run_turn(
             ));
         }
     }
-    let account = server.call("account/read", json!({"refreshToken": false}))?;
+    let account = server.call_with_cancel("account/read", json!({"refreshToken": false}), Some(cancel))?;
     if account["account"]["type"] != "chatgpt" {
         return Err("conecta tu cuenta de ChatGPT antes de enviar un mensaje.".into());
     }
@@ -557,7 +572,7 @@ fn run_turn(
     if let Some(model) = request.model.as_ref() {
         settings["model"] = json!(model);
     }
-    let thread_start = server.call(method, settings)?;
+    let thread_start = server.call_with_cancel(method, settings, Some(cancel))?;
     let provider_thread = required_string(&thread_start, "/thread/id")?;
     if let Some(model) = request
         .model
@@ -577,7 +592,7 @@ fn run_turn(
     if let Some(model) = request.model.as_ref() {
         turn_settings["model"] = json!(model);
     }
-    let turn = server.call("turn/start", turn_settings)?;
+    let turn = server.call_with_cancel("turn/start", turn_settings, Some(cancel))?;
     let turn_id = required_string(&turn, "/turn/id")?;
     emit(
         output,
@@ -595,10 +610,10 @@ fn run_turn(
                 "turn/interrupt",
                 json!({"threadId": provider_thread, "turnId": turn_id}),
             )?;
-            interrupt = Some(Instant::now() + RPC_TIMEOUT);
+            interrupt = Some(Instant::now() + INTERRUPT_TIMEOUT);
         }
         if interrupt.is_some_and(|deadline| Instant::now() >= deadline) {
-            return Err("Codex no confirmó la interrupción del turno.".into());
+            return Ok(true);
         }
         if Instant::now() >= deadline {
             return Err("el turno de Codex superó el tiempo de espera.".into());
@@ -620,12 +635,18 @@ fn run_turn(
             continue;
         }
         if message["method"] == "turn/completed" && params["turn"]["id"].as_str() == Some(turn_id) {
+            if interrupt.is_some() {
+                return Ok(true);
+            }
             return match params["turn"]["status"].as_str() {
                 Some("completed") => Ok(false),
                 Some("interrupted") => Ok(true),
                 Some("failed") => Err("Codex no pudo completar este turno.".into()),
                 _ => Err("Codex devolvió un estado de turno desconocido.".into()),
             };
+        }
+        if interrupt.is_some() {
+            continue;
         }
         if params["turnId"].as_str() != Some(turn_id) {
             continue;
@@ -737,13 +758,14 @@ impl AppServer {
     }
 
     fn start(cwd: Option<&Path>) -> Result<Option<Self>, String> {
-        Self::start_with_mcp(cwd, &BTreeMap::new(), false)
+        Self::start_with_mcp(cwd, &BTreeMap::new(), false, None)
     }
 
     fn start_with_mcp(
         cwd: Option<&Path>,
         approved: &BTreeMap<String, String>,
         extensions: bool,
+        cancel: Option<&AtomicBool>,
     ) -> Result<Option<Self>, String> {
         let Some(executable) = find_codex() else {
             return Ok(None);
@@ -805,9 +827,9 @@ impl AppServer {
             buffered: VecDeque::new(),
             next_id: 1,
         };
-        server.call("initialize", json!({
+        server.call_with_cancel("initialize", json!({
             "clientInfo": {"name": "nexo", "title": "Nexo", "version": env!("CARGO_PKG_VERSION")}
-        }))?;
+        }), cancel)?;
         server.write(json!({"method": "initialized"}))?;
         Ok(Some(server))
     }
@@ -862,6 +884,23 @@ impl AppServer {
     }
 
     fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        self.call_with_cancel(method, params, None)
+    }
+
+    fn call_with_cancel(
+        &mut self,
+        method: &str,
+        params: Value,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<Value, String> {
+        let ensure_active = || {
+            if cancel.is_some_and(|flag| flag.load(Ordering::Acquire)) {
+                Err("se canceló el turno de Codex.".to_string())
+            } else {
+                Ok(())
+            }
+        };
+        ensure_active()?;
         let id = self.request(method, params)?;
         let timeout = if matches!(method, "thread/start" | "thread/resume") {
             THREAD_TIMEOUT
@@ -870,9 +909,11 @@ impl AppServer {
         };
         let deadline = Instant::now() + timeout;
         while Instant::now() < deadline {
-            let Some(message) = self.read(deadline.saturating_duration_since(Instant::now()))?
-            else {
-                break;
+            ensure_active()?;
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            let wait = if cancel.is_some() { remaining.min(POLL) } else { remaining };
+            let Some(message) = self.read(wait)? else {
+                continue;
             };
             if message["id"].as_u64() == Some(id) {
                 if let Some(error) = message.get("error") {
@@ -983,6 +1024,38 @@ pub(crate) fn find_codex() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(unix)]
+    fn cancellation_ends_an_unanswered_codex_rpc() {
+        let mut child = Command::new("/bin/cat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let stdin = child.stdin.take();
+        let (_sender, messages) = mpsc::channel();
+        let mut server = AppServer {
+            child,
+            stdin,
+            messages,
+            buffered: VecDeque::new(),
+            next_id: 1,
+        };
+        let cancel = AtomicBool::new(false);
+        let started = Instant::now();
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                thread::sleep(Duration::from_millis(50));
+                cancel.store(true, Ordering::Release);
+            });
+            assert_eq!(
+                server.call_with_cancel("thread/start", Value::Null, Some(&cancel)),
+                Err("se canceló el turno de Codex.".to_string())
+            );
+        });
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
 
     #[test]
     fn access_is_consistent_at_thread_and_turn_levels() {

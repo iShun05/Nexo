@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Nexo usa el micrófono para escribir en tu borrador lo que dictes.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>Nexo convierte tu voz en texto. Si el reconocimiento local no está disponible, macOS puede procesar el audio en los servidores de Apple.</string>
+</dict>
+</plist>

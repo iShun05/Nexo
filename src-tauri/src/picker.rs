@@ -89,27 +89,3 @@ fn select(directory: bool) -> Result<Vec<String>, String> {
 fn select(_: bool) -> Result<Vec<String>, String> {
     Err("selector disponible en macOS y Windows.".into())
 }
-
-#[tauri::command]
-pub async fn start_dictation(app: AppHandle) -> Result<bool, String> {
-    #[cfg(target_os = "macos")]
-    {
-        use objc2::{sel, MainThreadMarker};
-        use objc2_app_kit::NSApplication;
-        let (sender, mut result) = tauri::async_runtime::channel(1);
-        app.run_on_main_thread(move || {
-            let started = MainThreadMarker::new().is_some_and(|main| {
-                let application = NSApplication::sharedApplication(main);
-                unsafe { application.sendAction_to_from(sel!(startDictation:), None, None) }
-            });
-            let _ = sender.try_send(started);
-        })
-        .map_err(|error| error.to_string())?;
-        Ok(result.recv().await.unwrap_or(false))
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = app;
-        Ok(false)
-    }
-}

@@ -1,5 +1,17 @@
 # Historial de Nexo
 
+## 0.7.15 — 2026-11-26
+
+**Corregido**
+
+- **Chat de macOS.** Conserva la posición al leer mensajes anteriores durante una respuesta y mantiene el borrador al generar texto.
+- **Detener.** Procesa la cancelación durante el arranque y la generación de la respuesta.
+- **Dictado.** Captura voz con Speech y AVFoundation y transcribe el resultado en el borrador.
+
+**Añadido**
+
+- **Acciones de Ollama.** Retoma la creación cuando el siguiente mensaje indica Descargas. Los comandos `/crear` y `/abrir` ejecutan la acción con confirmación de Nexo.
+
 ## 0.7.14 — 2026-11-26
 
 - macOS: vista de plegado con numeración original para explorar bloques de código y Markdown, contraer secciones y saltar a la línea en el editor.
