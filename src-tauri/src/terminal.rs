@@ -1,8 +1,6 @@
 //! Shell sessions backed by the platform's native pseudo-terminal.
 
-use portable_pty::{
-    native_pty_system, Child, ChildKiller, CommandBuilder, MasterPty, PtySize, PtySystem, SlavePty,
-};
+use portable_pty::{native_pty_system, Child, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use std::{
     collections::HashMap,
     io::{Read, Write},
@@ -183,11 +181,6 @@ fn open_shell(
     builder.cwd(path);
     builder.env("TERM", "xterm-256color");
     builder.env("COLORTERM", "truecolor");
-    let child = pair
-        .slave
-        .spawn_command(builder)
-        .map_err(|error| error.to_string())?;
-    drop(pair.slave);
     let reader = pair
         .master
         .try_clone_reader()
@@ -196,6 +189,11 @@ fn open_shell(
         .master
         .take_writer()
         .map_err(|error| error.to_string())?;
+    let child = pair
+        .slave
+        .spawn_command(builder)
+        .map_err(|error| error.to_string())?;
+    drop(pair.slave);
     Ok((pair.master, writer, child, reader))
 }
 
@@ -226,7 +224,7 @@ pub fn terminal_open(
         return Err("terminal path is not a directory".into());
     }
 
-    let (master, writer, mut child, mut reader) = open_shell(
+    let (master, writer, child, mut reader) = open_shell(
         &cwd,
         cols,
         rows,
@@ -236,11 +234,12 @@ pub fn terminal_open(
     )?;
     let token = Arc::new(());
     let killer = child.clone_killer();
+    let child = Arc::new(Mutex::new(child));
     let session = Session {
         token: token.clone(),
         master: Arc::new(Mutex::new(master)),
         writer: Arc::new(Mutex::new(writer)),
-        child: Arc::new(Mutex::new(child)),
+        child: child.clone(),
         killer: Arc::new(Mutex::new(killer)),
     };
     {
@@ -277,7 +276,9 @@ pub fn terminal_open(
                 },
             );
         }
-        let _ = child.wait();
+        if let Ok(mut child) = child.lock() {
+            let _ = child.wait();
+        }
         if let Ok(mut map) = exit_state.lock() {
             if map
                 .get(&exit_id)
@@ -327,15 +328,18 @@ pub fn terminal_resize(
     cols: u16,
     rows: u16,
 ) -> Result<(), String> {
-    let sessions = state
-        .sessions
-        .lock()
-        .map_err(|_| "terminal state poisoned")?;
-    let session = sessions
-        .get(&tab_id)
-        .ok_or_else(|| "terminal session not found".to_string())?;
-    session
-        .master
+    let master = {
+        let sessions = state
+            .sessions
+            .lock()
+            .map_err(|_| "terminal state poisoned")?;
+        sessions
+            .get(&tab_id)
+            .ok_or("terminal session not found")?
+            .master
+            .clone()
+    };
+    let result = master
         .lock()
         .map_err(|_| "terminal master poisoned")?
         .resize(PtySize {
@@ -344,7 +348,8 @@ pub fn terminal_resize(
             pixel_width: 0,
             pixel_height: 0,
         })
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string());
+    result
 }
 
 #[tauri::command(rename_all = "camelCase")]
