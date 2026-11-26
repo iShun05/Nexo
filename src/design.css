@@ -533,3 +533,26 @@
 :root[data-interface-font="mono"] { --interface-font: Menlo, monospace; }
 :root[data-interface-font] :is(body, .brand strong, .inspector h2, .file-editor pre.document-preview, .pdf-page-text) { font-family: var(--interface-font); }
 :root[data-interface-font="light"] :is(.message-text, .composer textarea, .thread-button, .detail-row) { font-weight: 350; }
+
+.file-editor .source-editor { grid-template-columns: min-content minmax(0, 1fr); }
+.file-editor .source-editor :is(pre, textarea) { grid-area: 1 / 2; }
+.source-gutter { grid-area: 1 / 1; overflow: hidden; white-space: pre; text-align: right; padding: 11px 6px 11px 3px; font: 13px/1.5 Menlo, monospace; color: var(--muted); }
+.file-editor [hidden] { display: none; }
+.editor-find label { display: inline-flex; gap: 4px; margin: 3px; align-items: center; }
+.editor-find input { min-width: 0; max-width: 12ch; }
+.editor-review { overflow: auto; max-height: 45%; border: 1px solid var(--hairline); border-radius: 7px; padding: 5px; }
+.editor-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.editor-comparison figure { margin: 0; min-width: 0; }
+.editor-comparison pre { overflow: auto; max-height: 13rem; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+.editor-format-preview { flex: 1; overflow: auto; min-height: 0; }
+.editor-format-preview table { border-collapse: collapse; }
+.editor-format-preview td { padding: 2px; border: 1px solid var(--hairline); }
+.file-editor .editor-format-preview textarea { width: 12ch; min-height: 2em; padding: 2px; }
+.fragment-history div { display: flex; gap: 4px; flex-wrap: wrap; }
+.pdf-note textarea { width: 100%; min-height: 4em; }
+.word-direct-sheet { flex: 1; min-height: 0; overflow: auto; background: var(--canvas); border: 1px solid var(--hairline); padding: 12px; }
+.word-direct-line { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: .55em; }
+.word-direct-line [contenteditable]:focus { outline: 1px solid var(--focus); background: var(--accent-fill); }
+.pdf-writable { cursor: text; }
+.pdf-page-sheet { position: relative; }
+.pdf-inline-entry { position: absolute; z-index: 1; width: 24%; min-width: 5rem; padding: 2px 4px; border: 1px solid var(--focus); border-radius: 3px; color: var(--ink); background: var(--surface); }

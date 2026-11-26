@@ -1,4 +1,4 @@
-# Nexo 0.7.12.
+# Nexo 0.7.13.
 
 Nexo reúne proyectos, chats, equipos de agentes y terminales. este paquete contiene el código fuente. el apartado de compilación indica cómo generar Nexo.app para Apple Silicon.
 
@@ -12,6 +12,7 @@ Nexo reúne proyectos, chats, equipos de agentes y terminales. este paquete cont
 
 | Versión | Plataforma | Cambios |
 | --- | --- | --- |
+| [0.7.13](https://github.com/iShun05/Nexo/releases/tag/v0.7.13) | macOS · Apple Silicon | Edición por fragmentos, recuperación de borradores, tablas y notas PDF. |
 | [0.7.12](https://github.com/iShun05/Nexo/releases/tag/v0.7.12) | macOS · Apple Silicon | Búsqueda y edición conjunta en Ollama. |
 | [0.7.11](https://github.com/iShun05/Nexo/releases/tag/v0.7.11) | macOS · Apple Silicon | Búsqueda web, tiempo actual y escritura de texto con Ollama. |
 | [0.7.10](https://github.com/iShun05/Nexo/releases/tag/v0.7.10) | macOS · Apple Silicon | Ctrl+V, búsqueda por contenido, pestañas, versiones de archivos y revisión de parches. |
@@ -144,3 +145,9 @@ Cada conversación conserva su borrador y las referencias a los adjuntos pendien
 Con **Ollama**, puedes pedir «Busca en internet qué es OpenStreetMap y actualiza resumen.md con las fuentes». El archivo de texto debe estar en el proyecto y Nexo pedirá permiso antes de escribir.
 
 En **Detalles** se acumulan los cambios de código observados durante los turnos supervisados y puedes volver a abrir los archivos registrados en la conversación. Usa **Ajustes → Tipografía** para elegir la fuente.
+
+### Edición por selección
+
+Selecciona código o texto y pulsa **Pedir cambio de la selección**. Completa la instrucción en el chat. Cuando llegue una propuesta compatible, el editor muestra el original y el reemplazo. Puedes descartar, aplicar al borrador o deshacer un fragmento aplicado. **Guardar** escribe en disco y avisa si el archivo cambió externamente.
+
+**Buscar y reemplazar**, **Formatear**, **Comprobar sintaxis** e **Historial de este editor** están disponibles en los archivos de texto. Los CSV y TSV pueden editarse por celdas y Markdown tiene vista previa. Word ofrece una vista editable por fragmentos y permite previsualizar reemplazos globales. El visor PDF permite girar páginas y añadir notas. Pulsa sobre la página PDF y escribe para colocar un texto de anotación en ese punto.

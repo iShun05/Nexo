@@ -270,7 +270,7 @@ pdf.closePDF()
             .success());
         let file = folder.path().join("test.docx");
         assert_eq!(
-            edit_docx(&file, "uno & dos", "tres < cuatro", false).unwrap(),
+            edit_docx(&file, "uno & dos", "tres < cuatro", false, None).unwrap(),
             1
         );
         let read = |entry| {
@@ -286,7 +286,7 @@ pdf.closePDF()
             .unwrap()
             .contains("tres &lt; cuatro"));
         assert_eq!(read("word/styles.xml"), b"<styles/>");
-        assert_eq!(edit_docx(&file, "", "nota nueva & breve", true).unwrap(), 1);
+        assert_eq!(edit_docx(&file, "", "nota nueva & breve", true, None).unwrap(), 1);
         let body = String::from_utf8(read("word/document.xml")).unwrap();
         assert!(body.contains("nota nueva &amp; breve</w:t></w:r></w:p><w:sectPr"));
         assert_eq!(read("word/styles.xml"), b"<styles/>");
@@ -321,12 +321,16 @@ pdf.closePDF()
         ));
         std::fs::write(&pdf, contents).unwrap();
 
-        assert_eq!(edit_pdf(&pdf, None).unwrap(), 1);
+        assert_eq!(edit_pdf(&pdf, None, None).unwrap(), 1);
         let before = pdf_preview(&pdf, 1).unwrap();
         assert!(before.starts_with("data:image/png;base64,iVBOR"));
-        assert_eq!(edit_pdf(&pdf, Some(1)).unwrap(), 1);
+        assert_eq!(edit_pdf(&pdf, Some(1), None).unwrap(), 1);
         assert_ne!(before, pdf_preview(&pdf, 1).unwrap());
-        assert!(edit_pdf(&pdf, Some(2)).is_err());
+        assert!(edit_pdf(&pdf, Some(2), None).is_err());
+        let before_note = std::fs::read(&pdf).unwrap();
+        assert_eq!(edit_pdf(&pdf, None, Some((1, "Nota de prueba Nexo", Some((0.25, 0.25))))).unwrap(), 1);
+        assert_ne!(std::fs::read(&pdf).unwrap(), before_note);
+        assert!(edit_pdf(&pdf, None, Some((2, "Página inexistente", None))).is_err());
         let paths = [first, second, pdf];
         for path in &paths {
             assert!(!image(path));
@@ -347,18 +351,23 @@ pdf.closePDF()
 }
 
 #[cfg(target_os = "macos")]
-pub fn edit_pdf(path: &Path, rotate: Option<usize>) -> Result<usize, String> {
+pub fn edit_pdf(path: &Path, rotate: Option<usize>, note: Option<(usize, &str, Option<(f64, f64)>)>) -> Result<usize, String> {
     use objc2::{
         extern_class, msg_send,
         rc::Retained,
         runtime::{AnyObject, NSObject},
         AnyThread,
     };
-    use objc2_foundation::{NSString, NSURL};
+    use objc2_foundation::{NSPoint, NSRect, NSSize, NSString, NSURL};
     extern_class!(
         #[unsafe(super(NSObject))]
         #[name = "PDFDocument"]
         struct EditablePdf;
+    );
+    extern_class!(
+        #[unsafe(super(NSObject))]
+        #[name = "PDFAnnotation"]
+        struct EditableAnnotation;
     );
     let url_for = |path: &Path| {
         path.to_str()
@@ -375,7 +384,7 @@ pub fn edit_pdf(path: &Path, rotate: Option<usize>) -> Result<usize, String> {
             return Err("El PDF está bloqueado.".into());
         }
         let pages: usize = msg_send![&*document, pageCount];
-        if let Some(number) = rotate {
+        if let Some(number) = rotate.or_else(|| note.map(|(page, _, _)| page)) {
             if number == 0 || number > pages {
                 return Err("Indica una página válida.".into());
             }
@@ -385,8 +394,40 @@ pub fn edit_pdf(path: &Path, rotate: Option<usize>) -> Result<usize, String> {
             }
             let page: Option<Retained<AnyObject>> = msg_send![&*document, pageAtIndex: number - 1];
             let page = page.ok_or("No se pudo abrir la página.")?;
-            let angle: isize = msg_send![&*page, rotation];
-            let _: () = msg_send![&*page, setRotation: (angle + 90).rem_euclid(360isize)];
+            if let Some((_, contents, position)) = note {
+                let bounds: NSRect = msg_send![&*page, boundsForBox: 0_isize];
+                let (rect, subtype) = if let Some((x, y)) = position {
+                    let angle: isize = msg_send![&*page, rotation];
+                    let (x, y) = match angle.rem_euclid(360) {
+                        90 => (y, x),
+                        180 => (1.0 - x, y),
+                        270 => (1.0 - y, 1.0 - x),
+                        _ => (x, 1.0 - y),
+                    };
+                    let width = bounds.size.width.min(240.0);
+                    let height = bounds.size.height.min(32.0);
+                    let origin = NSPoint::new(
+                        bounds.origin.x + (x * bounds.size.width).clamp(0.0, (bounds.size.width - width).max(0.0)),
+                        bounds.origin.y + (y * bounds.size.height - height).clamp(0.0, (bounds.size.height - height).max(0.0)),
+                    );
+                    (NSRect::new(origin, NSSize::new(width, height)), "FreeText")
+                } else {
+                    let origin = NSPoint::new(bounds.origin.x + 12.0, bounds.origin.y + (bounds.size.height - 32.0).max(0.0));
+                    (NSRect::new(origin, NSSize::new(22.0, 22.0)), "Text")
+                };
+                let kind = NSString::from_str(subtype);
+                let annotation: Option<Retained<EditableAnnotation>> = msg_send![
+                    EditableAnnotation::alloc(), initWithBounds: rect, forType: &*kind,
+                    withProperties: std::ptr::null::<AnyObject>()
+                ];
+                let annotation = annotation.ok_or("PDFKit no pudo crear la anotación.")?;
+                let content = NSString::from_str(contents);
+                let _: () = msg_send![&*annotation, setContents: &*content];
+                let _: () = msg_send![&*page, addAnnotation: &*annotation];
+            } else {
+                let angle: isize = msg_send![&*page, rotation];
+                let _: () = msg_send![&*page, setRotation: (angle + 90).rem_euclid(360isize)];
+            }
             let parent = path.parent().ok_or("El PDF no tiene carpeta.")?;
             let temp = tempfile::Builder::new()
                 .suffix(".pdf")
@@ -408,7 +449,7 @@ pub fn edit_pdf(path: &Path, rotate: Option<usize>) -> Result<usize, String> {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn edit_pdf(_: &Path, _: Option<usize>) -> Result<usize, String> {
+pub fn edit_pdf(_: &Path, _: Option<usize>, _: Option<(usize, &str, Option<(f64, f64)>)>) -> Result<usize, String> {
     Err("El editor de PDF requiere macOS.".into())
 }
 
@@ -470,30 +511,12 @@ fn ocr_page(page: &objc2::runtime::AnyObject) -> String {
     })
 }
 
-pub fn edit_docx(
-    path: &Path,
-    find: &str,
-    replacement: &str,
-    append: bool,
-) -> Result<usize, String> {
-    use std::{
-        io::Write,
-        process::{Command, Stdio},
-    };
-    if (append && replacement.trim().is_empty())
-        || (!append && find.trim().is_empty())
-        || find.len() > 4096
-        || replacement.len() > 4096
-        || find
-            .chars()
-            .chain(replacement.chars())
-            .any(char::is_control)
-    {
-        return Err("Usa texto de una sola línea de hasta 4096 bytes.".into());
-    }
+fn docx_body(path: &Path) -> Result<String, String> {
+    use std::process::{Command, Stdio};
     if std::fs::metadata(path).map_err(|e| e.to_string())?.len() > 20_971_520 {
         return Err("El editor admite DOCX de hasta 20 MB.".into());
     }
+    use std::io::Read;
     let mut child = Command::new("/usr/bin/unzip")
         .arg("-p")
         .arg(path)
@@ -513,6 +536,55 @@ pub fn edit_docx(
     if read.is_err() || !status.success() || xml.len() > 5_000_000 {
         return Err("No se pudo leer el cuerpo del DOCX o supera el límite.".into());
     }
+    Ok(xml)
+}
+
+pub(crate) fn docx_text_runs(path: &Path) -> Result<Vec<Vec<(usize, String)>>, String> {
+    use quick_xml::events::Event;
+    let xml = docx_body(path)?;
+    let mut reader = quick_xml::Reader::from_str(&xml);
+    let mut paragraphs = Vec::new();
+    let mut paragraph = Vec::new();
+    let mut run = 0;
+    loop {
+        match reader.read_event().map_err(|e| e.to_string())? {
+            Event::Start(tag) if tag.name().as_ref() == "w:t" => {
+                let raw = reader.read_text(tag.name()).map_err(|e| e.to_string())?;
+                let decoded = quick_xml::escape::unescape(&raw).map_err(|e| e.to_string())?;
+                paragraph.push((run, decoded.into_owned()));
+                run += 1;
+                if run > 4000 { return Err("El documento supera el límite de la vista de edición directa.".into()); }
+            }
+            Event::End(tag) if tag.name().as_ref() == "w:p" => {
+                paragraphs.push(std::mem::take(&mut paragraph));
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    Ok(paragraphs)
+}
+
+pub fn edit_docx(
+    path: &Path,
+    find: &str,
+    replacement: &str,
+    append: bool,
+    selected_run: Option<usize>,
+) -> Result<usize, String> {
+    use std::{io::Write, process::Command};
+    if (append && replacement.trim().is_empty())
+        || (!append && selected_run.is_none() && find.trim().is_empty())
+        || find.len() > 4096
+        || replacement.len() > 4096
+        || find
+            .chars()
+            .chain(replacement.chars())
+            .any(char::is_control)
+    {
+        return Err("Usa texto de una sola línea de hasta 4096 bytes.".into());
+    }
+    let mut xml = docx_body(path)?;
     let mut reader = quick_xml::Reader::from_str(&xml);
     let count = if append {
         let mut depth = 0;
@@ -554,20 +626,29 @@ pub fn edit_docx(
     } else {
         let mut changes = Vec::new();
         let mut count = 0;
+        let mut run = 0;
         loop {
             match reader.read_event().map_err(|e| e.to_string())? {
                 quick_xml::events::Event::Start(tag) if tag.name().as_ref() == "w:t" => {
                     let start = reader.buffer_position() as usize;
                     let raw = reader.read_text(tag.name()).map_err(|e| e.to_string())?;
                     let decoded = quick_xml::escape::unescape(&raw).map_err(|e| e.to_string())?;
-                    let matches = decoded.matches(find).count();
+                    let matches = match selected_run {
+                        Some(wanted) if wanted == run => {
+                            if decoded != find { return Err("Este texto cambió en disco. Vuelve a cargar el Word.".into()); }
+                            1
+                        }
+                        Some(_) => 0,
+                        None => decoded.matches(find).count(),
+                    };
+                    run += 1;
                     if matches > 0 {
                         let end_tag = reader.buffer_position() as usize;
                         let end = start
                             + xml[start..end_tag]
                                 .rfind('<')
                                 .ok_or("XML de Word no válido.")?;
-                        let value = decoded.replace(find, replacement);
+                        let value = if selected_run.is_some() { replacement.to_owned() } else { decoded.replace(find, replacement) };
                         changes.push((start, end, quick_xml::escape::escape(&value).into_owned()));
                         count += matches;
                     }

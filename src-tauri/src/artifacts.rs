@@ -582,8 +582,13 @@ pub async fn project_pdf_edit(
     project_id: String,
     path: String,
     rotate: Option<usize>,
+    note_page: Option<usize>,
+    note: Option<String>,
+    note_position: Option<(f64, f64)>,
 ) -> Result<usize, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    let dispatcher = app.clone();
+    let writes_annotation = note.is_some();
+    let operation = move || {
         static PDF_EDITS: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _guard = PDF_EDITS.lock().map_err(|e| e.to_string())?;
         let (root, _) = app.state::<Storage>().project_policy(&project_id)?;
@@ -595,10 +600,29 @@ pub async fn project_pdf_edit(
         {
             return Err("El editor necesita un PDF.".into());
         }
-        crate::documents::edit_pdf(&target, rotate)
-    })
-    .await
-    .map_err(|e| e.to_string())?
+        if note_position.is_some_and(|(x, y)| !(0.0..=1.0).contains(&x) || !(0.0..=1.0).contains(&y)) {
+            return Err("La posición no pertenece a la página.".into());
+        }
+        let annotation = match (note_page, note.as_deref()) {
+            (None, None) => None,
+            (Some(page), Some(content)) if rotate.is_none() && !content.trim().is_empty() && content.len() <= 4000 && !content.contains('\0') => Some((page, content, note_position)),
+            _ => return Err("Indica una nota y una página válidas.".into()),
+        };
+        crate::documents::edit_pdf(&target, rotate, annotation)
+    };
+    #[cfg(target_os = "macos")]
+    if writes_annotation {
+        let (sender, mut result) = tauri::async_runtime::channel(1);
+        dispatcher.run_on_main_thread(move || {
+            let _ = sender.try_send(operation());
+        }).map_err(|error| error.to_string())?;
+        return result.recv().await.ok_or("PDFKit no devolvió el resultado de la anotación.")?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (dispatcher, writes_annotation);
+    tauri::async_runtime::spawn_blocking(operation)
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -609,6 +633,7 @@ pub async fn project_docx_edit(
     find: String,
     replacement: String,
     append: Option<bool>,
+    run: Option<usize>,
 ) -> Result<usize, String> {
     tauri::async_runtime::spawn_blocking(move || {
         static DOCX_EDITS: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -622,10 +647,22 @@ pub async fn project_docx_edit(
         {
             return Err("El editor necesita un DOCX.".into());
         }
-        crate::documents::edit_docx(&target, &find, &replacement, append.unwrap_or(false))
+        crate::documents::edit_docx(&target, &find, &replacement, append.unwrap_or(false), run)
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn project_docx_runs(app: AppHandle, project_id: String, path: String) -> Result<Vec<Vec<(usize, String)>>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (root, _) = app.state::<Storage>().project_policy(&project_id)?;
+        let (target, _) = resolve(&root, &path)?;
+        if !target.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case("docx")) {
+            return Err("El editor necesita un DOCX.".into());
+        }
+        crate::documents::docx_text_runs(&target)
+    }).await.map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

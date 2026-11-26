@@ -99,6 +99,7 @@ fn main() {
             artifacts::project_pdf_edit,
             artifacts::project_document_preview,
             artifacts::project_docx_edit,
+            artifacts::project_docx_runs,
             artifacts::project_artifact_open,
             artifacts::project_artifact_reveal,
             artifacts::project_artifact_location,

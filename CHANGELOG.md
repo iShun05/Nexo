@@ -1,5 +1,12 @@
 # Historial de Nexo
 
+## 0.7.13 — 2026-11-26
+
+- macOS: enviar una selección de texto o código al chat y revisar la propuesta junto al original. Se aplica al borrador y se puede deshacer por fragmento.
+- macOS: editor con números de línea, búsqueda y reemplazo, acciones de línea, formateo de JSON, tabulaciones y borradores recuperables. Comparación cuando el archivo cambia en disco e historial del editor para guardados y validaciones.
+- macOS: vista previa Markdown, edición visual de CSV/TSV, texto editable directamente en Word y texto o notas añadidos sobre páginas PDF.
+- macOS: comprobaciones locales de JSON, Markdown y CSV/TSV, y acceso al script npm test del proyecto desde el editor.
+
 ## 0.7.12 — 2026-11-26
 
 - macOS: Ollama puede buscar en internet y editar un archivo de texto en el mismo turno. Las peticiones explícitas de edición incluyen las herramientas de lectura del proyecto.

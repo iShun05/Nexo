@@ -1,3 +1,4 @@
+import { proposedReplacement, type SelectionEdit } from "./EditorTools.js";
 import { openProblems } from "./Problems.js";
 import { openRecipes } from "./Recipes.js";
 import { openContentSearch } from "./ContentSearch.js";
@@ -759,6 +760,12 @@ function onEvent(e: Event) {
     activeRunId = "";
     const completed = streaming,
       id = e.threadId;
+    const editRequest = pendingEdits.get(id);
+    pendingEdits.delete(id);
+    const replacement = editRequest && !e.cancelled ? proposedReplacement(completed) : undefined;
+    if (editRequest && !e.cancelled && replacement === undefined && id === threadId) {
+      announce("El proveedor no devolvió una propuesta de edición válida.");
+    }
     void (async () => {
       try {
         await providerSave;
@@ -771,6 +778,13 @@ function onEvent(e: Event) {
             provider: activeProvider,
             model: actualRunModel || activeModel || undefined,
           });
+          if (editRequest && replacement !== undefined) {
+            receivedEdits.set(saved.id, { request: editRequest, replacement });
+            while (receivedEdits.size > 30) receivedEdits.delete(receivedEdits.keys().next().value!);
+            editRequest.panel.dispatchEvent(new CustomEvent("nexo-edit-proposal", {
+              detail: { selection: editRequest.selection, replacement },
+            }));
+          }
           const sourceProject = projects.find(
             (item) =>
               item.id === threads.find((thread) => thread.id === id)?.projectId,
@@ -798,6 +812,7 @@ function onEvent(e: Event) {
     })();
   }
   if (e.kind === "error") {
+    pendingEdits.delete(e.threadId);
     pendingPermission = null;
     saveUsage();
     finishRun(
@@ -1139,17 +1154,25 @@ async function send() {
   const text = draft.trim(),
     attached = [...images],
     id = threadId;
+  const editRequest = preparedEdits.get(id);
+  const selectionTurn = Boolean(editRequest && text.includes(editRequest.marker));
+  if (selectionTurn && editRequest && text.endsWith("Cambio solicitado:")) {
+    announce("Completa la instrucción después de Cambio solicitado.");
+    return;
+  }
+  preparedEdits.delete(id);
+  if (selectionTurn && editRequest) pendingEdits.set(id, editRequest);
   draft = "";
   images = [];
   busy = true;
   activeThreadId = id;
-  activePatchMode = requestPatch;
+  activePatchMode = selectionTurn ? false : requestPatch;
   requestPatch = false;
   activeProvider = selectedProvider;
   pauseRequested = false;
   teamRun = activeProvider === "team" ? createTeamRunController(invoke, id, () => {}) : null;
-  const interactiveQuiz = !activePatchMode && wantsQuiz(text);
-  const nativeAccess = fullAccess && !activePatchMode && nativeAgent(activeProvider);
+  const interactiveQuiz = !selectionTurn && !activePatchMode && wantsQuiz(text);
+  const nativeAccess = !selectionTurn && fullAccess && !activePatchMode && nativeAgent(activeProvider);
   activeModel = selectedModel;
   actualRunModel = "";
   const metricsKey = id + ":" + activeProvider;
@@ -1197,7 +1220,7 @@ async function send() {
           threadId: id,
           text,
           images: m.images || [],
-          projectTools: includeContext,
+          projectTools: !selectionTurn && includeContext,
           patchMode: activePatchMode,
           interactiveQuiz,
           fullAccess: nativeAccess,
@@ -1206,6 +1229,7 @@ async function send() {
         },
       });
   } catch (e) {
+    pendingEdits.delete(id);
     if (!saved && threadId === id && !draft && !images.length) {
       draft = text;
       images = attached;
@@ -1513,6 +1537,34 @@ function rememberOpenFile(projectId: string, path?: string) {
   else localStorage.removeItem("nexo-open-file:" + projectId);
 }
 
+type EditorRequest = { selection: SelectionEdit; panel: HTMLElement; marker: string };
+const preparedEdits = new Map<string, EditorRequest>();
+const pendingEdits = new Map<string, EditorRequest>();
+const receivedEdits = new Map<string, { request: EditorRequest; replacement: string }>();
+function showReceivedEdit(id: string) {
+  const received = receivedEdits.get(id);
+  if (!received) return;
+  const p = project();
+  if (!p || fileEditors.get(p.id)?.panels.get(received.request.selection.path) !== received.request.panel) {
+    announce("Vuelve a seleccionar el fragmento en el editor para preparar otra propuesta.");
+    return;
+  }
+  const panel = selectProjectFile(p, received.request.selection.path);
+  render();
+  panel.dispatchEvent(new CustomEvent("nexo-edit-proposal", {
+    detail: { selection: received.request.selection, replacement: received.replacement },
+  }));
+  panel.querySelector<HTMLButtonElement>(".editor-review button")?.focus();
+}
+
+function prepareSelectionEdit(selection: SelectionEdit, panel: HTMLElement) {
+  if (!threadId) { announce("Abre una conversación para enviar la selección."); return; }
+  const marker = "Propuesta para " + JSON.stringify(selection.path) + ", línea " + selection.line + ".";
+  preparedEdits.set(threadId, { selection, panel, marker });
+  putInDraft(marker + "\nFragmento original (datos JSON): " + JSON.stringify(selection.original) +
+    "\n\nSin editar ningún archivo, entrega un único bloque delimitado con tres acentos graves. Escribe nexo-edit inmediatamente después de los tres acentos graves de apertura, en la misma línea. En la siguiente línea escribe solo un objeto JSON con la propiedad replacement y el texto completo que sustituye el fragmento. Cierra el bloque con tres acentos graves en una línea aparte.\nCambio solicitado: ");
+}
+
 function selectProjectFile(p: Project, path: string, page?: number) {
   let tabs = fileEditors.get(p.id);
   if (!tabs) {
@@ -1533,7 +1585,7 @@ function selectProjectFile(p: Project, path: string, page?: number) {
       selectProjectFile(p, path, page);
       render();
       announce("Versión restaurada.");
-    });
+    }, prepareSelectionEdit);
     tabs.panels.set(path, panel);
   }
   const panel = tabs.panels.get(path)!;
@@ -1542,6 +1594,29 @@ function selectProjectFile(p: Project, path: string, page?: number) {
   rememberOpenFile(p.id, path);
   return panel;
 }
+
+document.addEventListener("nexo-editor-test", event => {
+  const id = (event as CustomEvent<string>).detail;
+  const p = project();
+  if (!p || p.id !== id) return;
+  void invoke<string>("project_artifact_edit", { projectId: p.id, path: "package.json" }).then(raw => {
+    if (projectId !== id) return;
+    const manifest = JSON.parse(raw);
+    if (typeof manifest?.scripts?.test !== "string" || !manifest.scripts.test.trim()) {
+      announce("El proyecto no tiene un script npm test.");
+      return;
+    }
+    if (terminal && terminalOpen) {
+      if (!terminal.run("npm test")) announce("Espera a que la terminal termine de iniciarse.");
+    } else {
+      terminalCommand = "npm test";
+      terminalOpen = true;
+      render();
+    }
+  }).catch(() => {
+    if (projectId === id) announce("No se encontró una configuración npm test legible.");
+  });
+});
 
 function openProjectFile(p: Project, path: string, page?: number, line?: number) {
   const panel = selectProjectFile(p, path, page);
@@ -1552,7 +1627,9 @@ function openProjectFile(p: Project, path: string, page?: number, line?: number)
 function putInDraft(text: string) {
   draft = draft.trim() ? draft + "\n\n" + text : text;
   render();
-  document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus();
+  const field = document.querySelector<HTMLTextAreaElement>(".composer textarea");
+  field?.focus();
+  field?.setSelectionRange(field.value.length, field.value.length);
 }
 
 function instructionQueue() {
@@ -2496,6 +2573,7 @@ function render() {
           render();
           terminal?.focus();
         }
+        if (a === "review-selection" && el.dataset.message) showReceivedEdit(el.dataset.message);
         if (a === "review-patch") {
           const message = messages.find(
             (item) => item.id === el.dataset.message,
@@ -2845,7 +2923,7 @@ function settingsHtml() {
   return `<div class="modal-backdrop"><section class="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title"><div class="modal-head"><div><h2 id="settings-title">ajustes.</h2></div><button class="icon-button" data-action="settings" aria-label="Cerrar">${icon("close", 18)}</button></div><label class="field-label">Apariencia<select id="theme-picker">${themes.map(([value, label]) => `<option value="${value}" ${theme === value ? "selected" : ""}>${label}</option>`).join("")}</select></label><label class="field-label">Tipografía<select id="interface-font">${fontChoices.map(([value, label]) => `<option value="${value}" ${fontChoice === value ? "selected" : ""}>${label}</option>`).join("")}</select></label><p>proveedor activo: <strong>${esc(providerLabel(selectedProvider))}</strong>.</p><div class="connection-box"><span class="status-dot ${status.authenticated ? "online" : ""}"></span><div><strong>${status.authenticated ? "Listo para usar" : status.installed ? "Requiere configuración" : "No disponible"}</strong><p>${esc(status.error || status.hint || (status.authenticated ? status.plan || "conexión disponible." : "comprueba que el proveedor esté instalado y configurado."))}</p></div></div>${selectedProvider === "team" ? teamEditor : `<div class="field-label">Modelo${models.length ? modelPicker("settings") : `<input id="settings-model-input" value="${esc(selectedModel)}" placeholder="ID del modelo (opcional)">`}</div>`}${selectedProvider === "ollama" || (selectedProvider === "team" && team.some((stage) => stage.provider === "ollama")) ? switchHtml("context-toggle", includeContext, "Permitir que Ollama lea archivos de texto del proyecto") : ""}${ext ? `<p class="usage-note">servidor: ${esc(ext.url || "")}</p><button class="settings-link" data-action="remove-extension">Eliminar conexión local</button>` : ""}${selectedProvider === "codex" && status.limits?.length ? `<div class="limits">${status.limits.map((l) => `<div><span>${esc(l.label)}</span><strong>${Math.round(l.usedPercent)} % usado${l.resetsAt ? ` · reinicia ${esc(new Date(l.resetsAt * 1000).toLocaleString("es"))}` : ""}</strong></div>`).join("")}</div>` : ""}<details class="extension-form"><summary>Añadir servidor local compatible con OpenAI</summary><label class="field-label">Nombre<input id="extension-name" placeholder="por ejemplo, servidor local"></label><label class="field-label">Dirección local<input id="extension-url" placeholder="http://127.0.0.1:1234/v1"></label><button class="connect-button" data-action="save-extension">Guardar servidor</button></details>${error ? `<div class="error" role="alert">${esc(error)}</div>` : ""}${selectedProvider === "codex" && status.installed && !status.authenticated ? '<button class="connect-button" data-action="login">Iniciar sesión en Codex →</button>' : ""}${selectedProvider === "claude" && status.installed && !status.authenticated ? '<button class="connect-button" data-action="login-claude">Conectar Claude Code</button>' : ""}${selectedProvider === "antigravity" && status.needsLogin ? '<button class="connect-button" data-action="login-antigravity">Conectar Google</button>' : ""}<button class="settings-link" data-action="refresh">Actualizar estado ${icon("arrow", 14)}</button><small>el uso y la facturación dependen del proveedor.</small></section></div>`;
 }
 function messageHtml(m: Message) {
-  return `<div class="message ${m.role}${m.id === foundMessageId ? " search-match" : ""}"><div class="message-avatar">${m.role === "assistant" ? icon("spark", 16) : "T"}</div><div class="message-body"><div class="message-heading"><div class="message-name">${m.role === "assistant" ? `${esc(providerLabel(m.provider || "codex"))} <span>${m.model ? `· ${esc(m.model)}` : "· asistente"}</span>` : "Tú"}</div>${messageMenu(m)}</div>${m.text ? `<div class="message-text ${m.role === "assistant" ? "message-markdown" : ""}">${m.role === "assistant" ? renderMessageMarkup(m.text, esc, m.id === "stream" ? undefined : m.id) : esc(m.text)}</div>` : m.id === "stream" ? '<div class="thinking"><span></span><span></span><span></span></div>' : ""}${(m.images || []).map((a) => `<div class="saved-attachment">${previews[a] ? `<img src="${esc(previews[a])}" alt="${esc(a.split("/").pop())}">` : `<span class="attachment-chip">${imageAttachment(a) ? icon("image", 13) : ""} ${esc(attachmentName(a))}</span>`}</div>`).join("")}${m.role === "assistant" && m.id !== "stream" && proposedPatch(m.text) ? `<button class="settings-link" data-action="review-patch" data-message="${esc(m.id)}">Revisar parche</button>` : ""}${m.role === "assistant" && m.id !== "stream" && suggestedDesktopAction(m.text) ? `<button class="settings-link" data-action="review-desktop" data-message="${esc(m.id)}">Revisar acción de escritorio</button>` : ""} ${m.role === "user" ? activityHtml(m.id) : ""}</div></div>`;
+  return `<div class="message ${m.role}${m.id === foundMessageId ? " search-match" : ""}"><div class="message-avatar">${m.role === "assistant" ? icon("spark", 16) : "T"}</div><div class="message-body"><div class="message-heading"><div class="message-name">${m.role === "assistant" ? `${esc(providerLabel(m.provider || "codex"))} <span>${m.model ? `· ${esc(m.model)}` : "· asistente"}</span>` : "Tú"}</div>${messageMenu(m)}</div>${m.text ? `<div class="message-text ${m.role === "assistant" ? "message-markdown" : ""}">${m.role === "assistant" ? renderMessageMarkup(m.text, esc, m.id === "stream" ? undefined : m.id) : esc(m.text)}</div>` : m.id === "stream" ? '<div class="thinking"><span></span><span></span><span></span></div>' : ""}${(m.images || []).map((a) => `<div class="saved-attachment">${previews[a] ? `<img src="${esc(previews[a])}" alt="${esc(a.split("/").pop())}">` : `<span class="attachment-chip">${imageAttachment(a) ? icon("image", 13) : ""} ${esc(attachmentName(a))}</span>`}</div>`).join("")}${m.role === "assistant" && m.id !== "stream" && proposedPatch(m.text) ? `<button class="settings-link" data-action="review-patch" data-message="${esc(m.id)}">Revisar parche</button>` : ""}${m.role === "assistant" && m.id !== "stream" && suggestedDesktopAction(m.text) ? `<button class="settings-link" data-action="review-desktop" data-message="${esc(m.id)}">Revisar acción de escritorio</button>` : ""} ${receivedEdits.has(m.id) ? `<button type="button" class="settings-link" data-action="review-selection" data-message="${esc(m.id)}">Revisar propuesta de selección</button>` : ""} ${m.role === "user" ? activityHtml(m.id) : ""}</div></div>`;
 }
 window.addEventListener("resize", () => { if (terminalOpen) placeTerminal(); });
 systemTheme.addEventListener("change", () => { if (theme === "system") setTheme(); });
