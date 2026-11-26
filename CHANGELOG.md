@@ -1,5 +1,10 @@
 # Historial de Nexo
 
+## 0.7.14 — 2026-11-26
+
+- macOS: vista de plegado con numeración original para explorar bloques de código y Markdown, contraer secciones y saltar a la línea en el editor.
+- macOS: Word conserva los espacios significativos de los fragmentos editados y rechaza el guardado si detecta que el archivo cambió durante la escritura.
+
 ## 0.7.13 — 2026-11-26
 
 - macOS: enviar una selección de texto o código al chat y revisar la propuesta junto al original. Se aplica al borrador y se puede deshacer por fragmento.

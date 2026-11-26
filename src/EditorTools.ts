@@ -130,3 +130,58 @@ export function showTextComparison(original: string, updated: string, firstLabel
   }
   return row;
 }
+
+export type CodeFold = { start: number; end: number };
+
+export function codeFolds(text: string, path: string): CodeFold[] {
+  const lines = text.split("\n");
+  const folds: CodeFold[] = [];
+  if (/\.md$/i.test(path)) {
+    const headings: { line: number; level: number }[] = [];
+    let fence: { line: number; marker: string } | undefined;
+    for (let index = 0; index < lines.length; index++) {
+      const marker = /^\s{0,3}([\x60]{3,}|~{3,})/.exec(lines[index])?.[1];
+      if (fence) {
+        if (marker?.[0] === fence.marker[0] && marker.length >= fence.marker.length && lines[index].trim() === marker) {
+          folds.push({ start: fence.line, end: index });
+          fence = undefined;
+        }
+        continue;
+      }
+      if (marker) {
+        fence = { line: index, marker };
+        continue;
+      }
+      const heading = /^\s{0,3}(#{1,6})\s+/.exec(lines[index]);
+      if (!heading) continue;
+      const level = heading[1].length;
+      while (headings.length && headings.at(-1)!.level >= level) {
+        const { line } = headings.pop()!;
+        if (index - 1 > line) folds.push({ start: line, end: index - 1 });
+      }
+      headings.push({ line: index, level });
+    }
+    for (const { line } of headings) {
+      if (lines.length - 1 > line) folds.push({ start: line, end: lines.length - 1 });
+    }
+  } else if (/\.(rs|tsx?|jsx?|mjs|cjs|py|sh|rb|ya?ml|toml|json|html|xml|css|scss|swift|java|go|c|cpp|h|sql)$/i.test(path)) {
+    const blocks: { line: number; indent: number }[] = [];
+    let previous: { line: number; indent: number } | undefined;
+    for (let index = 0; index < lines.length; index++) {
+      if (!lines[index].trim()) continue;
+      const leading = /^[\t ]*/.exec(lines[index])![0];
+      let indent = 0;
+      for (const character of leading) indent += character === "\t" ? 4 - indent % 4 : 1;
+      while (blocks.length && blocks.at(-1)!.indent >= indent) {
+        const { line } = blocks.pop()!;
+        if (previous && previous.line > line) folds.push({ start: line, end: previous.line });
+      }
+      if (previous && indent > previous.indent) blocks.push(previous);
+      previous = { line: index, indent };
+    }
+    for (const { line } of blocks) {
+      if (previous && previous.line > line) folds.push({ start: line, end: previous.line });
+    }
+  }
+  return folds.sort((a, b) => a.start - b.start);
+}

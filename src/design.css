@@ -556,3 +556,13 @@
 .pdf-writable { cursor: text; }
 .pdf-page-sheet { position: relative; }
 .pdf-inline-entry { position: absolute; z-index: 1; width: 24%; min-width: 5rem; padding: 2px 4px; border: 1px solid var(--focus); border-radius: 3px; color: var(--ink); background: var(--surface); }
+
+.editor-fold-view { display: flex; flex: 1; min-height: 0; flex-direction: column; border: 1px solid var(--hairline); }
+.editor-fold-actions { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-bottom: 1px solid var(--hairline); }
+.editor-fold-lines { flex: 1; overflow: auto; }
+.editor-fold-line { display: flex; align-items: baseline; width: max-content; min-width: 100%; min-height: 1.5em; font: 13px/1.5 Menlo, monospace; }
+.editor-fold-number { flex: 0 0 5ch; padding-inline: 4px; color: var(--muted); text-align: right; }
+.file-editor .editor-fold-toggle { min-width: 2ch; padding: 0 2px; line-height: inherit; background: transparent; }
+.editor-fold-line:not(:has(.editor-fold-toggle)) .editor-fold-code { margin-left: calc(2ch + 4px); }
+.editor-fold-code { white-space: pre; tab-size: 4; }
+.editor-fold-count { padding-inline: 6px; color: var(--muted); white-space: nowrap; }

@@ -286,6 +286,11 @@ pdf.closePDF()
             .unwrap()
             .contains("tres &lt; cuatro"));
         assert_eq!(read("word/styles.xml"), b"<styles/>");
+        assert_eq!(edit_docx(&file, "tres < cuatro", " texto con espacios ", false, Some(0)).unwrap(), 1);
+        assert_eq!(docx_text_runs(&file).unwrap()[0][0].1, " texto con espacios ");
+        let xml = String::from_utf8(read("word/document.xml")).unwrap();
+        assert!(xml.contains(r#"<w:t xml:space="preserve"> texto con espacios </w:t>"#));
+
         assert_eq!(edit_docx(&file, "", "nota nueva & breve", true, None).unwrap(), 1);
         let body = String::from_utf8(read("word/document.xml")).unwrap();
         assert!(body.contains("nota nueva &amp; breve</w:t></w:r></w:p><w:sectPr"));
@@ -565,6 +570,15 @@ pub(crate) fn docx_text_runs(path: &Path) -> Result<Vec<Vec<(usize, String)>>, S
     Ok(paragraphs)
 }
 
+fn docx_archive_bytes(path: &Path) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    File::open(path).map_err(|error| error.to_string())?
+        .take(20_971_521).read_to_end(&mut bytes).map_err(|error| error.to_string())?;
+    if bytes.len() > 20_971_520 { return Err("El editor admite DOCX de hasta 20 MB.".into()); }
+    Ok(bytes)
+}
+
 pub fn edit_docx(
     path: &Path,
     find: &str,
@@ -584,7 +598,12 @@ pub fn edit_docx(
     {
         return Err("Usa texto de una sola línea de hasta 4096 bytes.".into());
     }
-    let mut xml = docx_body(path)?;
+    let folder = path.parent().ok_or("El DOCX no tiene carpeta.")?;
+    let temporary = tempfile::tempdir_in(folder).map_err(|e| e.to_string())?;
+    let archive_file = temporary.path().join("edited.docx");
+    let original_archive = docx_archive_bytes(path)?;
+    std::fs::write(&archive_file, &original_archive).map_err(|e| e.to_string())?;
+    let mut xml = docx_body(&archive_file)?;
     let mut reader = quick_xml::Reader::from_str(&xml);
     let count = if append {
         let mut depth = 0;
@@ -628,9 +647,11 @@ pub fn edit_docx(
         let mut count = 0;
         let mut run = 0;
         loop {
+            let opening = reader.buffer_position() as usize;
             match reader.read_event().map_err(|e| e.to_string())? {
                 quick_xml::events::Event::Start(tag) if tag.name().as_ref() == "w:t" => {
                     let start = reader.buffer_position() as usize;
+                    let has_space = tag.attributes().flatten().any(|attr| attr.key.as_ref() == "xml:space");
                     let raw = reader.read_text(tag.name()).map_err(|e| e.to_string())?;
                     let decoded = quick_xml::escape::unescape(&raw).map_err(|e| e.to_string())?;
                     let matches = match selected_run {
@@ -649,7 +670,14 @@ pub fn edit_docx(
                                 .rfind('<')
                                 .ok_or("XML de Word no válido.")?;
                         let value = if selected_run.is_some() { replacement.to_owned() } else { decoded.replace(find, replacement) };
-                        changes.push((start, end, quick_xml::escape::escape(&value).into_owned()));
+                        let needs_space = value.chars().next().is_some_and(char::is_whitespace)
+                            || value.chars().last().is_some_and(char::is_whitespace);
+                        let escaped = quick_xml::escape::escape(&value);
+                        if needs_space && !has_space {
+                            changes.push((opening, end, format!("{} xml:space=\"preserve\">{escaped}", &xml[opening..start - 1])));
+                        } else {
+                            changes.push((start, end, escaped.into_owned()));
+                        }
                         count += matches;
                     }
                 }
@@ -665,14 +693,10 @@ pub fn edit_docx(
         }
         count
     };
-    let folder = path.parent().ok_or("El DOCX no tiene carpeta.")?;
-    let temporary = tempfile::tempdir_in(folder).map_err(|e| e.to_string())?;
-    let archive_file = temporary.path().join("edited.docx");
     let word = temporary.path().join("word");
     let permissions = std::fs::metadata(path)
         .map_err(|e| e.to_string())?
         .permissions();
-    std::fs::copy(path, &archive_file).map_err(|e| e.to_string())?;
     std::fs::create_dir(&word).map_err(|e| e.to_string())?;
     let mut body = File::create(word.join("document.xml")).map_err(|e| e.to_string())?;
     body.write_all(xml.as_bytes()).map_err(|e| e.to_string())?;
@@ -685,6 +709,9 @@ pub fn edit_docx(
         return Err("No se pudo actualizar el DOCX.".into());
     }
     std::fs::set_permissions(&archive_file, permissions).map_err(|e| e.to_string())?;
+    if docx_archive_bytes(path)? != original_archive {
+        return Err("El Word cambió en disco mientras se guardaba. Vuelve a abrirlo.".into());
+    }
     std::fs::rename(&archive_file, path).map_err(|e| e.to_string())?;
     Ok(count)
 }

@@ -1,4 +1,4 @@
-import { formatJson, parseCsv, renderEditorPreview, showTextComparison, type SelectionEdit } from "./EditorTools.js";
+import { codeFolds, formatJson, parseCsv, renderEditorPreview, showTextComparison, type SelectionEdit } from "./EditorTools.js";
 import { openArtifactVersions } from "./ArtifactVersions.js";
 import { documentProblem, highlightSource } from "./EditorLanguage.js";
 
@@ -93,10 +93,10 @@ function quickEditor(invoke: Invoke, projectId: string, path: string, onClose: (
   panel.className = "file-editor";
   panel.setAttribute("aria-label", "Editor de archivos");
   panel.innerHTML = `<header><strong></strong><button type="button" class="save-file">Guardar</button><button type="button" class="close-file" aria-label="Cerrar editor">×</button></header>
-    <div class="document-controls editor-tools"><button type="button" data-editor-tool="ask">Pedir cambio de la selección</button><button type="button" data-editor-tool="duplicate">Duplicar línea</button><button type="button" data-editor-tool="comment">Comentar línea</button><button type="button" data-editor-tool="preview" hidden>Vista previa</button></div>
+    <div class="document-controls editor-tools"><button type="button" data-editor-tool="ask">Pedir cambio de la selección</button><button type="button" data-editor-tool="duplicate">Duplicar línea</button><button type="button" data-editor-tool="comment">Comentar línea</button><button type="button" data-editor-tool="fold" hidden>Vista de plegado</button><button type="button" data-editor-tool="preview" hidden>Vista previa</button></div>
     <details class="editor-find"><summary>Buscar y reemplazar</summary><label>Buscar <input type="search"></label><label>Reemplazar <input type="text"></label><button type="button">Siguiente</button><button type="button">Reemplazar</button></details>
     <div class="editor-review" hidden></div><details class="fragment-history" hidden><summary>Fragmentos aplicados</summary><div></div></details><div class="editor-format-preview" hidden></div>
-    <div class="source-editor"><div class="source-gutter" aria-hidden="true"></div><pre aria-hidden="true" hidden></pre><textarea aria-label="Contenido del archivo" spellcheck="false" wrap="off" disabled></textarea></div><p role="status">Abriendo archivo…</p>
+    <section class="editor-fold-view" aria-label="Código con bloques plegables" hidden><div class="editor-fold-actions"><button type="button">Plegar todos</button><button type="button">Expandir todos</button></div><div class="editor-fold-lines"></div></section><div class="source-editor"><div class="source-gutter" aria-hidden="true"></div><pre aria-hidden="true" hidden></pre><textarea aria-label="Contenido del archivo" spellcheck="false" wrap="off" disabled></textarea></div><p role="status">Abriendo archivo…</p>
     <div class="document-controls"><button type="button" data-editor-tool="format">Formatear</button><button type="button" data-editor-tool="check">Comprobar sintaxis</button><button type="button" data-editor-tool="test">Pruebas del proyecto</button></div><details class="editor-history"><summary>Historial de este editor</summary><ol></ol></details>
     <details class="editor-problems"><summary>Problemas del archivo</summary><div></div></details>`;
   panel.querySelector("strong")!.textContent = path.split("/").pop() || path;
@@ -109,6 +109,100 @@ function quickEditor(invoke: Invoke, projectId: string, path: string, onClose: (
   const review = panel.querySelector<HTMLElement>(".editor-review")!;
   const preview = panel.querySelector<HTMLElement>(".editor-format-preview")!;
   const draftKey = "nexo-editor-draft:" + projectId + ":" + path;
+  const foldView = panel.querySelector<HTMLElement>(".editor-fold-view")!;
+  const foldLines = foldView.querySelector<HTMLElement>(".editor-fold-lines")!;
+  const foldButton = panel.querySelector<HTMLButtonElement>('[data-editor-tool="fold"]')!;
+  const [collapseAll, expandAll] = foldView.querySelectorAll("button");
+  const collapsed = new Set<number>();
+  let sections: ReturnType<typeof codeFolds> = [];
+  let foldedSource: string | undefined;
+  let previousFoldStatus = "";
+  const foldStatus = "Vista de plegado. Haz doble clic en una línea para editarla.";
+  const closeFoldView = () => {
+    if (foldView.hidden) return;
+    foldView.hidden = true;
+    foldButton.textContent = "Vista de plegado";
+    source.hidden = false;
+    if (status.textContent === foldStatus) status.textContent = previousFoldStatus;
+  };
+  const drawFoldView = (focusLine?: number) => {
+    const lines = editor.value.split("\n");
+    const blocks = new Map(sections.map(section => [section.start, section.end]));
+    const fragment = document.createDocumentFragment();
+    let focusTarget: HTMLButtonElement | undefined;
+    for (let index = 0; index < lines.length; index++) {
+      const end = blocks.get(index);
+      const folded = end !== undefined && collapsed.has(index);
+      const row = document.createElement("div");
+      row.className = "editor-fold-line";
+      const number = document.createElement("span");
+      number.textContent = String(index + 1);
+      number.className = "editor-fold-number";
+      row.append(number);
+      if (end !== undefined) {
+        const toggle = document.createElement("button");
+        toggle.type = "button";
+        toggle.className = "editor-fold-toggle";
+        toggle.textContent = folded ? "▸" : "▾";
+        toggle.setAttribute("aria-expanded", String(!folded));
+        toggle.setAttribute("aria-label", (folded ? "Expandir" : "Plegar") + " líneas " + (index + 2) + " a " + (end + 1));
+        const start = index;
+        toggle.onclick = () => {
+          if (folded) collapsed.delete(start);
+          else collapsed.add(start);
+          drawFoldView(start);
+        };
+        if (index === focusLine) focusTarget = toggle;
+        row.append(toggle);
+      }
+      const line = document.createElement("span");
+      line.className = "editor-fold-code";
+      line.textContent = lines[index];
+      row.append(line);
+      if (folded) {
+        const hidden = document.createElement("span");
+        hidden.className = "editor-fold-count";
+        hidden.textContent = "… " + (end! - index) + " líneas";
+        row.append(hidden);
+      }
+      const lineNumber = index + 1;
+      row.ondblclick = () => jump(lineNumber);
+      fragment.append(row);
+      if (folded) index = end!;
+    }
+    const scroll = foldLines.scrollTop;
+    foldLines.replaceChildren(fragment);
+    foldLines.scrollTop = scroll;
+    focusTarget?.focus({ preventScroll: true });
+  };
+  foldButton.onclick = () => {
+    if (!foldView.hidden) {
+      closeFoldView();
+      editor.focus();
+      return;
+    }
+    if (!sections.length || !preview.hidden) return;
+    foldView.hidden = false;
+    source.hidden = true;
+    foldButton.textContent = "Volver a editar";
+    drawFoldView();
+    previousFoldStatus = status.textContent || "";
+    status.textContent = foldStatus;
+  };
+  collapseAll.onclick = () => {
+    for (const section of sections) collapsed.add(section.start);
+    drawFoldView();
+  };
+  expandAll.onclick = () => {
+    collapsed.clear();
+    drawFoldView();
+  };
+  foldView.addEventListener("keydown", event => {
+    if (event.key !== "Escape") return;
+    event.stopPropagation();
+    closeFoldView();
+    editor.focus();
+  });
   let original: string | undefined;
   let savedFromProposal = false;
   type Fragment = { start: number; before: string; after: string; valid: boolean };
@@ -139,6 +233,7 @@ function quickEditor(invoke: Invoke, projectId: string, path: string, onClose: (
   };
   let lastLineCount = 0;
   const edit = (text: string, start: number, end: number) => {
+    closeFoldView();
     for (const fragment of fragments) {
       if (end <= fragment.start) fragment.start += text.length - (end - start);
       else if (start < fragment.start + fragment.after.length || fragment.after.length === 0 && start === fragment.start) fragment.valid = false;
@@ -152,6 +247,7 @@ function quickEditor(invoke: Invoke, projectId: string, path: string, onClose: (
   const ask = panel.querySelector<HTMLButtonElement>('[data-editor-tool="ask"]')!;
   ask.hidden = !askSelection;
   ask.onclick = () => {
+    closeFoldView();
     const start = editor.selectionStart;
     const end = editor.selectionEnd;
     if (start === end) { status.textContent = "Selecciona primero el fragmento que quieres cambiar."; return; }
@@ -259,13 +355,16 @@ function quickEditor(invoke: Invoke, projectId: string, path: string, onClose: (
       preview.hidden = true;
       source.hidden = false;
       previewButton.textContent = previewLabel;
+      foldButton.disabled = false;
       return;
     }
     try {
+      closeFoldView();
       renderEditorPreview(path, editor.value, preview, text => { editor.value = text; editor.dispatchEvent(new Event("input", { bubbles: true })); });
       source.hidden = true;
       preview.hidden = false;
       previewButton.textContent = "Volver al texto";
+      foldButton.disabled = true;
     } catch (reason) { status.textContent = String(reason); }
   };
   const overlay = panel.querySelector("pre")!;
@@ -274,6 +373,8 @@ function quickEditor(invoke: Invoke, projectId: string, path: string, onClose: (
   const problemTitle = problems.querySelector("summary")!;
   const language = /\.sql$/i.test(path) ? "sql" : /\.md$/i.test(path) ? "md" : undefined;
   const jump = (line: number) => {
+    closeFoldView();
+    if (!preview.hidden) previewButton.click();
     if (editor.disabled) { pendingLine = line; return; }
     const lines = editor.value.split("\n");
     const target = Math.max(0, Math.min(lines.length - 1, line - 1));
@@ -354,6 +455,14 @@ function quickEditor(invoke: Invoke, projectId: string, path: string, onClose: (
       } catch {}
     }
     const lineCount = editor.value.split("\n").length;
+    if (foldedSource !== editor.value) {
+      foldedSource = editor.value;
+      sections = lineCount <= 3500 ? codeFolds(editor.value, path) : [];
+      collapsed.clear();
+      foldButton.hidden = !sections.length;
+      if (!sections.length) closeFoldView();
+      else if (!foldView.hidden) drawFoldView();
+    }
     if (lineCount !== lastLineCount) {
       lastLineCount = lineCount;
       gutter.textContent = Array.from({ length: lineCount }, (_, index) => String(index + 1)).join("\n");
