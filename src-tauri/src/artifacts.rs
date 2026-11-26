@@ -18,12 +18,12 @@ pub struct Artifact {
 
 pub const DELIVERABLE_LINKS: &str = "\n\nSi esta petición genera un archivo en el proyecto, incluye en la respuesta final su enlace Markdown con ruta relativa al proyecto, usando el formato [Nombre](nexo-file:carpeta/archivo.pdf). Usa la ruta real y codifica los espacios como %20. Para citar páginas de un PDF en el proyecto, añade #page= seguido del número real.";
 
-fn recognized(path: &Path) -> Option<bool> {
+pub(crate) fn recognized(path: &Path) -> Option<bool> {
     let extension = path.extension()?.to_str()?.to_ascii_lowercase();
     match extension.as_str() {
         "md" | "txt" | "sql" | "csv" | "tsv" | "json" | "xml" | "yaml" | "yml" | "log" | "rs"
         | "ts" | "js" | "css" | "html" | "py" => Some(true),
-        "pdf" | "png" | "jpg" | "jpeg" | "webp" | "docx" | "xlsx" | "pptx" => Some(false),
+        "pdf" | "png" | "jpg" | "jpeg" | "webp" | "gif" | "docx" | "xlsx" | "pptx" => Some(false),
         _ => None,
     }
 }
@@ -654,6 +654,12 @@ pub async fn project_document_preview(
             .to_ascii_lowercase()
             .as_str()
         {
+            format @ ("png" | "jpg" | "jpeg" | "webp" | "gif") => {
+                use base64::{Engine, engine::general_purpose::STANDARD};
+                let bytes = version_bytes(&target)?;
+                let mime = if format == "jpg" { "jpeg" } else { format };
+                Ok(format!("data:image/{mime};base64,{}", STANDARD.encode(bytes)))
+            }
             "pdf" if text_only == Some(true) => crate::documents::pdf_page_text(&target, page.unwrap_or(1)),
             "pdf" => crate::documents::pdf_preview(&target, page.unwrap_or(1)),
             "docx" if layout == Some(true) => crate::documents::docx_layout_preview(&target),

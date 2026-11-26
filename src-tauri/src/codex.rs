@@ -296,10 +296,10 @@ pub async fn codex_send(
                 &request.thread_id,
                 before,
             ) {
-                Ok(files) if !files.is_empty() => activity(
-                    format!("cambios detectados en {} archivos", files.len()),
-                    "done",
-                ),
+                Ok(changes) if !changes.files.is_empty() => {
+                    activity(format!("cambios detectados en {} archivos", changes.files.len()), "done");
+                    let _ = app.emit("codex-event", json!({"threadId":request.thread_id,"kind":"history","turnChanges":changes}));
+                }
                 Ok(_) => {}
                 Err(error) => activity(error, "error"),
             }

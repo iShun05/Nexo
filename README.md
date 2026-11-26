@@ -1,4 +1,4 @@
-# Nexo 0.7.11.
+# Nexo 0.7.12.
 
 Nexo reúne proyectos, chats, equipos de agentes y terminales. este paquete contiene el código fuente. el apartado de compilación indica cómo generar Nexo.app para Apple Silicon.
 
@@ -12,6 +12,7 @@ Nexo reúne proyectos, chats, equipos de agentes y terminales. este paquete cont
 
 | Versión | Plataforma | Cambios |
 | --- | --- | --- |
+| [0.7.12](https://github.com/iShun05/Nexo/releases/tag/v0.7.12) | macOS · Apple Silicon | Búsqueda y edición conjunta en Ollama. |
 | [0.7.11](https://github.com/iShun05/Nexo/releases/tag/v0.7.11) | macOS · Apple Silicon | Búsqueda web, tiempo actual y escritura de texto con Ollama. |
 | [0.7.10](https://github.com/iShun05/Nexo/releases/tag/v0.7.10) | macOS · Apple Silicon | Ctrl+V, búsqueda por contenido, pestañas, versiones de archivos y revisión de parches. |
 
@@ -138,3 +139,8 @@ Cada conversación conserva su borrador y las referencias a los adjuntos pendien
 - **Extensiones y conexiones** diagnostica el proveedor activo y registra servidores HTTPS en el perfil local de Codex, con activación por proyecto. **Recetas reutilizables** inserta las instrucciones en el borrador.
 - **Instrucciones en cola** guarda indicaciones de texto para pasarlas al borrador cuando quieras. **Preparar continuación** recupera la petición y los últimos pasos registrados en un borrador revisable.
 - **Revisar parche** permite seleccionar bloques de archivo de un diff de Git y añadir observaciones. La reversión del historial actúa sobre cada aplicación registrada.
+
+
+Con **Ollama**, puedes pedir «Busca en internet qué es OpenStreetMap y actualiza resumen.md con las fuentes». El archivo de texto debe estar en el proyecto y Nexo pedirá permiso antes de escribir.
+
+En **Detalles** se acumulan los cambios de código observados durante los turnos supervisados y puedes volver a abrir los archivos registrados en la conversación. Usa **Ajustes → Tipografía** para elegir la fuente.

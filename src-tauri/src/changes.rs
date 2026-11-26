@@ -610,11 +610,79 @@ pub(crate) fn capture_project(root: &Path) -> Result<ProjectSnapshot, String> {
     Ok(ProjectSnapshot { root, files })
 }
 
+#[derive(Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct LineStats {
+    added: usize,
+    modified: usize,
+    removed: usize,
+    incomplete: bool,
+}
+
+#[derive(Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TurnChanges {
+    pub files: Vec<String>,
+    pub artifacts: Vec<String>,
+    pub lines: LineStats,
+}
+
+fn count_code_lines(old: &str, new: &str, counts: &mut LineStats) {
+    let old: Vec<_> = old.lines().collect();
+    let new: Vec<_> = new.lines().collect();
+    let prefix = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+    let suffix = old[prefix..].iter().rev().zip(new[prefix..].iter().rev())
+        .take_while(|(a, b)| a == b).count();
+    let old = &old[prefix..old.len() - suffix];
+    let new = &new[prefix..new.len() - suffix];
+    if old.is_empty() { counts.added += new.len(); return; }
+    if new.is_empty() { counts.removed += old.len(); return; }
+    let width = new.len() + 1;
+    let capacity = (old.len() + 1).saturating_mul(width);
+    if capacity > 1_000_000 { counts.incomplete = true; return; }
+    let mut lcs = vec![0_u32; capacity];
+    for i in (0..old.len()).rev() {
+        for j in (0..new.len()).rev() {
+            lcs[i * width + j] = if old[i] == new[j] {
+                1 + lcs[(i + 1) * width + j + 1]
+            } else {
+                lcs[(i + 1) * width + j].max(lcs[i * width + j + 1])
+            };
+        }
+    }
+    let (mut i, mut j, mut removed, mut added) = (0, 0, 0_usize, 0_usize);
+    let flush = |removed: usize, added: usize, counts: &mut LineStats| {
+        let replacements = removed.min(added);
+        counts.modified += replacements;
+        counts.added += added - replacements;
+        counts.removed += removed - replacements;
+    };
+    while i < old.len() || j < new.len() {
+        if i < old.len() && j < new.len() && old[i] == new[j] {
+            flush(removed, added, counts);
+            (removed, added) = (0, 0);
+            i += 1; j += 1;
+        } else if j == new.len() || i < old.len() && lcs[(i + 1) * width + j] >= lcs[i * width + j + 1] {
+            removed += 1; i += 1;
+        } else {
+            added += 1; j += 1;
+        }
+    }
+    flush(removed, added, counts);
+}
+
+#[cfg(test)]
+#[test]
+fn counts_distinct_code_changes() {
+    let mut stats = LineStats::default();
+    count_code_lines("start\nold\nanchor\nremoved\nend", "start\nnew\nanchor\nend\nadded", &mut stats);
+    assert_eq!((stats.added, stats.modified, stats.removed), (1, 1, 1));
+}
 pub(crate) fn record_capture(
     storage: &Storage,
     thread_id: &str,
     before: ProjectSnapshot,
-) -> Result<Vec<String>, String> {
+) -> Result<TurnChanges, String> {
     let _lock = storage
         .patch_lock
         .lock()
@@ -634,8 +702,23 @@ pub(crate) fn record_capture(
         .filter(|path| before.files.get(*path) != after.files.get(*path))
         .cloned()
         .collect();
+    let mut result = TurnChanges::default();
+    for path in &files {
+        let old = before.files.get(path);
+        let new = after.files.get(path);
+        let extension = Path::new(path).extension().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase();
+        if new.is_some() && crate::artifacts::recognized(Path::new(path)).is_some() {
+            result.artifacts.push(path.clone());
+        }
+        if matches!(extension.as_str(), "rs" | "ts" | "tsx" | "js" | "jsx" | "sql" | "py" | "swift" | "kt" | "java" | "html" | "css" | "go" | "rb" | "sh" | "c" | "cpp" | "h" | "json" | "toml" | "yaml" | "yml") {
+            match (old.map_or(Some(""), |file| file.text.as_deref()), new.map_or(Some(""), |file| file.text.as_deref())) {
+                (Some(before), Some(after)) => count_code_lines(before, after, &mut result.lines),
+                _ => result.lines.incomplete = true,
+            }
+        }
+    }
     if files.is_empty() {
-        return Ok(files);
+        return Ok(result);
     }
     let audit = storage.audit()?;
     if !valid_chain(&audit) {
@@ -659,7 +742,8 @@ pub(crate) fn record_capture(
         }
     }
     storage.record_audit(entry)?;
-    Ok(files)
+    result.files = files;
+    Ok(result)
 }
 
 fn snapshot_stamps(

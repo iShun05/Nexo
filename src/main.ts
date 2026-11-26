@@ -84,6 +84,24 @@ function saveUsage() {
 }
 const formatNumber = new Intl.NumberFormat("es-ES");
 
+type TurnChanges = {
+  files: string[];
+  artifacts: string[];
+  lines: { added: number; modified: number; removed: number; incomplete: boolean };
+};
+
+const conversationChanges = new Map<string, TurnChanges>(loadLocal<[string, TurnChanges][]>("nexo-conversation-changes", []));
+const fontChoices = [
+  ["system", "Sistema · actual"],
+  ["light", "Sistema · ligera"],
+  ["avenir", "Avenir Next"],
+  ["helvetica", "Helvetica Neue"],
+  ["serif", "New York / Georgia"],
+  ["mono", "Menlo"],
+] as const;
+let fontChoice = fontChoices.find(([key]) => key === localStorage.getItem("nexo-interface-font"))?.[0] ?? "system";
+document.documentElement.dataset.interfaceFont = fontChoice;
+
 type Event = {
   threadId: string;
   kind: string;
@@ -95,6 +113,7 @@ type Event = {
   cancelled?: boolean;
   provider?: string;
   activity?: StepEvent;
+  turnChanges?: TurnChanges;
   permissionId?: string;
   id?: string;
   label?: string;
@@ -597,6 +616,25 @@ function onEvent(e: Event) {
     return;
   }
   if (!activeRunId || e.threadId !== activeThreadId) return;
+  if (e.turnChanges) {
+    const prior = conversationChanges.get(e.threadId);
+    const current = e.turnChanges;
+    const merge = (first: string[] = [], second: string[]) => [...new Set([...first, ...second])].slice(-150);
+    conversationChanges.delete(e.threadId);
+    conversationChanges.set(e.threadId, {
+      files: merge(prior?.files, current.files),
+      artifacts: merge(prior?.artifacts, current.artifacts),
+      lines: {
+        added: current.lines.added + (prior?.lines.added ?? 0),
+        modified: current.lines.modified + (prior?.lines.modified ?? 0),
+        removed: current.lines.removed + (prior?.lines.removed ?? 0),
+        incomplete: current.lines.incomplete || Boolean(prior?.lines.incomplete),
+      },
+    });
+    while (conversationChanges.size > 100) conversationChanges.delete(conversationChanges.keys().next().value!);
+    try { localStorage.setItem("nexo-conversation-changes", JSON.stringify([...conversationChanges])); } catch {}
+    render();
+  }
   if (e.kind === "modelUsed" && e.model) {
     actualRunModel = e.model;
     render();
@@ -1684,16 +1722,29 @@ function permissionControl() {
   const native = nativeAgent(selectedProvider);
   const modeTitle = requestPatch ? "Parche" : native && fullAccess
     ? selectedProvider === "antigravity" ? "Editar" : "Acceso completo"
-    : "Solo lectura";
+    : selectedProvider === "ollama" ? "Web y archivos" : "Solo lectura";
   return `<details class="interface-popover composer-popover">
     <summary class="mode-chip ${native && fullAccess && !requestPatch ? "mode-writing" : ""}" aria-label="Permisos del turno: ${modeTitle}" title="Permisos del turno: ${modeTitle}">${icon("shield", 15)}<span>${modeTitle}</span>${icon("down", 11)}</summary>
     <div class="popover-panel composer-permissions">
       <h3>permisos del turno.</h3>
       ${native ? switchHtml("composer-access", fullAccess && !requestPatch, selectedProvider === "antigravity" ? "Editar y ejecutar" : "Acceso al equipo") : ""}
       ${switchHtml("composer-patch", requestPatch, "Revisar parche")}
-      <p>${requestPatch ? "revisa los cambios antes de aplicarlos, según los ajustes del proyecto." : native && fullAccess ? "el agente puede modificar archivos y ejecutar comandos." : "el agente trabaja con las opciones de lectura del proveedor."}</p>
+      <p>${selectedProvider === "ollama" && !requestPatch ? "Pide buscar en internet, crear o editar un archivo. Nexo te pedirá permiso antes de escribir." : requestPatch ? "revisa los cambios antes de aplicarlos, según los ajustes del proyecto." : native && fullAccess ? "el agente puede modificar archivos y ejecutar comandos." : "el agente trabaja con las opciones de lectura del proveedor."}</p>
     </div>
   </details>`;
+}
+
+function conversationChangesHtml() {
+  const changes = conversationChanges.get(threadId);
+  if (!changes) return '<div class="section-rule"></div><div class="details-label">Cambios del agente</div><small class="usage-unavailable">Todavía no hay cambios registrados en esta conversación.</small>';
+  const { added, modified, removed, incomplete } = changes.lines;
+  const values = [["Añadidas", added], ["Modificadas", modified], ["Eliminadas", removed]] as const;
+  const counts = values.map(([label, count]) => '<div class="detail-row"><span>' + label + '</span><strong>' + formatNumber.format(count) + '</strong></div>').join("");
+  const artifacts = changes.artifacts.map(path => '<button type="button" class="settings-link conversation-artifact" data-action="conversation-artifact" data-path="' + esc(path) + '" title="' + esc(path) + '">' + esc(path) + '</button>').join("");
+  return '<div class="section-rule"></div><div class="details-label">Líneas de código</div>' +
+    counts + (incomplete ? '<small class="usage-unavailable">Recuento parcial · algunos cambios superan el límite de comparación.</small>' : '') +
+    '<div class="section-rule"></div><div class="details-label">Archivos de la conversación</div>' +
+    (artifacts || '<small class="usage-unavailable">No hay archivos registrados.</small>');
 }
 
 function inspectorHtml(p: Project | undefined, messageCount: number) {
@@ -1711,12 +1762,13 @@ function inspectorHtml(p: Project | undefined, messageCount: number) {
       <div class="details-label">Conversación</div>
       <div class="detail-row">${icon("folder", 15)}<span>Proyecto</span><strong class="detail-project" title="${esc(p?.name)}">${esc(p?.name || "—")}</strong></div>
       <div class="detail-row">${icon("chat", 15)}<span>Mensajes</span><strong>${messageCount}</strong></div>
-      <div class="section-rule"></div>${usageHtml()}
+      ${conversationChangesHtml()}<div class="section-rule"></div>${usageHtml()}
     </div></aside>`;
 }
 
 const skillCatalog = new Map<string, Promise<{name: string; description: string}[]>>();
 const localSlashCommands = [
+  { name: "editar", description: "Editar una coincidencia exacta con Ollama" },
   { name: "test", description: "Generar un test interactivo en el chat" },
   { name: "mac", description: "Controlar aplicaciones con Codex y open-computer-use" },
   { name: "mcp", description: "Abrir las conexiones MCP del proyecto" },
@@ -2055,6 +2107,12 @@ function render() {
       selectedModel = modelInput.value.trim();
       localStorage.setItem("nexo-model", selectedModel);
     };
+  const fontPicker = root.querySelector<HTMLSelectElement>("#interface-font");
+  if (fontPicker) fontPicker.onchange = () => {
+    fontChoice = fontChoices.find(([key]) => key === fontPicker.value)?.[0] ?? "system";
+    localStorage.setItem("nexo-interface-font", fontChoice);
+    document.documentElement.dataset.interfaceFont = fontChoice;
+  };
   const contextInput =
     document.querySelector<HTMLInputElement>("#context-toggle");
   if (contextInput)
@@ -2151,7 +2209,7 @@ function render() {
   if (pendingPermission) {
     root.querySelector(".composer-wrap")?.insertAdjacentHTML("afterbegin",
       `<section class="permission-request" role="alert" aria-label="Permiso del proveedor">
-        <div><strong>Antigravity pide permiso.</strong><p>${esc(pendingPermission.title)}</p></div>
+        <div><strong>${esc(providerLabel(activeProvider))} pide permiso.</strong><p>${esc(pendingPermission.title)}</p></div>
         <div class="permission-actions">
           <button type="button" data-action="deny-permission" ${answeringPermission ? "disabled" : ""}>Rechazar</button>
           <button type="button" data-action="allow-permission" ${answeringPermission ? "disabled" : ""}>Permitir una vez</button>
@@ -2366,6 +2424,13 @@ function render() {
             const suggestion = suggestedDesktopAction(message.text);
             if (suggestion) openDesktop(suggestion);
           }
+        }
+        if (a === "conversation-artifact" && p && el.dataset.path) {
+          const path = el.dataset.path;
+          if (/\.(xlsx|pptx)$/i.test(path)) void invoke("project_artifact_open", { projectId: p.id, path }).catch(reason => announce(String(reason)));
+          else void invoke("project_artifact_location", { projectId: p.id, path }).then(() => {
+            if (projectId === p.id) openProjectFile(p, path);
+          }).catch(reason => announce(String(reason)));
         }
         if (a === "open-project-file" && p && el.dataset.path) void openLinkedFile(p, el.dataset.path);
         if (a === "artifacts" && p && !artifactsOpen) {
@@ -2777,7 +2842,7 @@ function settingsHtml() {
     .join(
       "",
     )}${team.length < 4 ? '<button class="settings-link" data-action="team-add">+ Añadir etapa</button>' : ""}<p class="usage-note">el equipo trabaja en el orden indicado. el proyecto se comparte en modo de solo lectura.</p></div>`;
-  return `<div class="modal-backdrop"><section class="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title"><div class="modal-head"><div><h2 id="settings-title">ajustes.</h2></div><button class="icon-button" data-action="settings" aria-label="Cerrar">${icon("close", 18)}</button></div><label class="field-label">Apariencia<select id="theme-picker">${themes.map(([value, label]) => `<option value="${value}" ${theme === value ? "selected" : ""}>${label}</option>`).join("")}</select></label><p>proveedor activo: <strong>${esc(providerLabel(selectedProvider))}</strong>.</p><div class="connection-box"><span class="status-dot ${status.authenticated ? "online" : ""}"></span><div><strong>${status.authenticated ? "Listo para usar" : status.installed ? "Requiere configuración" : "No disponible"}</strong><p>${esc(status.error || status.hint || (status.authenticated ? status.plan || "conexión disponible." : "comprueba que el proveedor esté instalado y configurado."))}</p></div></div>${selectedProvider === "team" ? teamEditor : `<div class="field-label">Modelo${models.length ? modelPicker("settings") : `<input id="settings-model-input" value="${esc(selectedModel)}" placeholder="ID del modelo (opcional)">`}</div>`}${selectedProvider === "ollama" || (selectedProvider === "team" && team.some((stage) => stage.provider === "ollama")) ? switchHtml("context-toggle", includeContext, "Permitir que Ollama lea archivos de texto del proyecto") : ""}${ext ? `<p class="usage-note">servidor: ${esc(ext.url || "")}</p><button class="settings-link" data-action="remove-extension">Eliminar conexión local</button>` : ""}${selectedProvider === "codex" && status.limits?.length ? `<div class="limits">${status.limits.map((l) => `<div><span>${esc(l.label)}</span><strong>${Math.round(l.usedPercent)} % usado${l.resetsAt ? ` · reinicia ${esc(new Date(l.resetsAt * 1000).toLocaleString("es"))}` : ""}</strong></div>`).join("")}</div>` : ""}<details class="extension-form"><summary>Añadir servidor local compatible con OpenAI</summary><label class="field-label">Nombre<input id="extension-name" placeholder="por ejemplo, servidor local"></label><label class="field-label">Dirección local<input id="extension-url" placeholder="http://127.0.0.1:1234/v1"></label><button class="connect-button" data-action="save-extension">Guardar servidor</button></details>${error ? `<div class="error" role="alert">${esc(error)}</div>` : ""}${selectedProvider === "codex" && status.installed && !status.authenticated ? '<button class="connect-button" data-action="login">Iniciar sesión en Codex →</button>' : ""}${selectedProvider === "claude" && status.installed && !status.authenticated ? '<button class="connect-button" data-action="login-claude">Conectar Claude Code</button>' : ""}${selectedProvider === "antigravity" && status.needsLogin ? '<button class="connect-button" data-action="login-antigravity">Conectar Google</button>' : ""}<button class="settings-link" data-action="refresh">Actualizar estado ${icon("arrow", 14)}</button><small>el uso y la facturación dependen del proveedor.</small></section></div>`;
+  return `<div class="modal-backdrop"><section class="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title"><div class="modal-head"><div><h2 id="settings-title">ajustes.</h2></div><button class="icon-button" data-action="settings" aria-label="Cerrar">${icon("close", 18)}</button></div><label class="field-label">Apariencia<select id="theme-picker">${themes.map(([value, label]) => `<option value="${value}" ${theme === value ? "selected" : ""}>${label}</option>`).join("")}</select></label><label class="field-label">Tipografía<select id="interface-font">${fontChoices.map(([value, label]) => `<option value="${value}" ${fontChoice === value ? "selected" : ""}>${label}</option>`).join("")}</select></label><p>proveedor activo: <strong>${esc(providerLabel(selectedProvider))}</strong>.</p><div class="connection-box"><span class="status-dot ${status.authenticated ? "online" : ""}"></span><div><strong>${status.authenticated ? "Listo para usar" : status.installed ? "Requiere configuración" : "No disponible"}</strong><p>${esc(status.error || status.hint || (status.authenticated ? status.plan || "conexión disponible." : "comprueba que el proveedor esté instalado y configurado."))}</p></div></div>${selectedProvider === "team" ? teamEditor : `<div class="field-label">Modelo${models.length ? modelPicker("settings") : `<input id="settings-model-input" value="${esc(selectedModel)}" placeholder="ID del modelo (opcional)">`}</div>`}${selectedProvider === "ollama" || (selectedProvider === "team" && team.some((stage) => stage.provider === "ollama")) ? switchHtml("context-toggle", includeContext, "Permitir que Ollama lea archivos de texto del proyecto") : ""}${ext ? `<p class="usage-note">servidor: ${esc(ext.url || "")}</p><button class="settings-link" data-action="remove-extension">Eliminar conexión local</button>` : ""}${selectedProvider === "codex" && status.limits?.length ? `<div class="limits">${status.limits.map((l) => `<div><span>${esc(l.label)}</span><strong>${Math.round(l.usedPercent)} % usado${l.resetsAt ? ` · reinicia ${esc(new Date(l.resetsAt * 1000).toLocaleString("es"))}` : ""}</strong></div>`).join("")}</div>` : ""}<details class="extension-form"><summary>Añadir servidor local compatible con OpenAI</summary><label class="field-label">Nombre<input id="extension-name" placeholder="por ejemplo, servidor local"></label><label class="field-label">Dirección local<input id="extension-url" placeholder="http://127.0.0.1:1234/v1"></label><button class="connect-button" data-action="save-extension">Guardar servidor</button></details>${error ? `<div class="error" role="alert">${esc(error)}</div>` : ""}${selectedProvider === "codex" && status.installed && !status.authenticated ? '<button class="connect-button" data-action="login">Iniciar sesión en Codex →</button>' : ""}${selectedProvider === "claude" && status.installed && !status.authenticated ? '<button class="connect-button" data-action="login-claude">Conectar Claude Code</button>' : ""}${selectedProvider === "antigravity" && status.needsLogin ? '<button class="connect-button" data-action="login-antigravity">Conectar Google</button>' : ""}<button class="settings-link" data-action="refresh">Actualizar estado ${icon("arrow", 14)}</button><small>el uso y la facturación dependen del proveedor.</small></section></div>`;
 }
 function messageHtml(m: Message) {
   return `<div class="message ${m.role}${m.id === foundMessageId ? " search-match" : ""}"><div class="message-avatar">${m.role === "assistant" ? icon("spark", 16) : "T"}</div><div class="message-body"><div class="message-heading"><div class="message-name">${m.role === "assistant" ? `${esc(providerLabel(m.provider || "codex"))} <span>${m.model ? `· ${esc(m.model)}` : "· asistente"}</span>` : "Tú"}</div>${messageMenu(m)}</div>${m.text ? `<div class="message-text ${m.role === "assistant" ? "message-markdown" : ""}">${m.role === "assistant" ? renderMessageMarkup(m.text, esc, m.id === "stream" ? undefined : m.id) : esc(m.text)}</div>` : m.id === "stream" ? '<div class="thinking"><span></span><span></span><span></span></div>' : ""}${(m.images || []).map((a) => `<div class="saved-attachment">${previews[a] ? `<img src="${esc(previews[a])}" alt="${esc(a.split("/").pop())}">` : `<span class="attachment-chip">${imageAttachment(a) ? icon("image", 13) : ""} ${esc(attachmentName(a))}</span>`}</div>`).join("")}${m.role === "assistant" && m.id !== "stream" && proposedPatch(m.text) ? `<button class="settings-link" data-action="review-patch" data-message="${esc(m.id)}">Revisar parche</button>` : ""}${m.role === "assistant" && m.id !== "stream" && suggestedDesktopAction(m.text) ? `<button class="settings-link" data-action="review-desktop" data-message="${esc(m.id)}">Revisar acción de escritorio</button>` : ""} ${m.role === "user" ? activityHtml(m.id) : ""}</div></div>`;

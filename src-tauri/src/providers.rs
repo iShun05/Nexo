@@ -67,6 +67,7 @@ struct Member {
 pub(crate) struct Turn<'a> {
     pub cwd: PathBuf,
     pub downloads: Option<PathBuf>,
+    pub local_request: Option<String>,
     pub text: String,
     pub images: Vec<PathBuf>,
     pub model: Option<String>,
@@ -420,6 +421,7 @@ pub async fn provider_send(app: AppHandle, mut request: Request) -> Result<(), S
             request.text = format!("Prepara un test interactivo. {topic}");
         }
     }
+    let local_request = (request.provider == "ollama" && !request.patch_mode).then(|| request.text.clone());
     let paths = request.images.clone();
     let budget = if request.provider == "ollama" {
         3_600
@@ -535,7 +537,7 @@ pub async fn provider_send(app: AppHandle, mut request: Request) -> Result<(), S
             .map(|sandbox| sandbox.path.as_path())
             .unwrap_or(cwd.as_path());
         let capture_before = if request.provider != "team"
-            && request.full_access
+            && (request.full_access || local_request.as_deref().is_some_and(crate::local::file_write_requested))
             && !request.patch_mode
         {
             match crate::changes::capture_project(&cwd) {
@@ -597,6 +599,7 @@ pub async fn provider_send(app: AppHandle, mut request: Request) -> Result<(), S
             route.run(&Turn {
                 cwd,
                 downloads: app.path().download_dir().ok(),
+                local_request,
                 text,
                 images: request.images.clone(),
                 model: model.clone(),
@@ -614,10 +617,10 @@ pub async fn provider_send(app: AppHandle, mut request: Request) -> Result<(), S
                 &request.thread_id,
                 before,
             ) {
-                Ok(files) if !files.is_empty() => output(json!({
+                Ok(changes) if !changes.files.is_empty() => output(json!({
                     "kind": "history",
-                    "text": format!("se registraron {} archivo(s) modificados en el historial.", files.len()),
-                    "files": files,
+                    "text": format!("se registraron {} archivo(s) modificados en el historial.", changes.files.len()),
+                    "turnChanges": changes,
                 })),
                 Err(error) => output(json!({
                     "kind": "activity",
@@ -705,6 +708,7 @@ fn parallel_team(
                 let turn = Turn {
                     cwd: cwd.to_path_buf(),
                     downloads: None,
+                local_request: None,
                     text: format!("{base}\n\nTu tarea independiente: {role}. Trabaja en modo de lectura y devuelve el resultado de esta tarea."),
                     images: vec![],
                     model: model.clone(),
@@ -907,6 +911,7 @@ fn team(
             let turn = Turn {
                 cwd: cwd.to_path_buf(),
                 downloads: None,
+                local_request: None,
                 text: text.clone(),
                 images: vec![],
                 model: model.clone(),
@@ -1167,6 +1172,7 @@ mod live_ollama_validation {
         let mut turn = Turn {
             cwd: project.path().into(),
             downloads: Some(downloads.path().into()),
+                local_request: None,
             text: "busca por internet".into(),
             images: vec![],
             model: Some("qwen3:4b-agente".into()),

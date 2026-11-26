@@ -1,5 +1,13 @@
 # Historial de Nexo
 
+## 0.7.12 — 2026-11-26
+
+- macOS: Ollama puede buscar en internet y editar un archivo de texto en el mismo turno. Las peticiones explícitas de edición incluyen las herramientas de lectura del proyecto.
+- macOS: los permisos del chat identifican el proveedor correcto. Nexo pide confirmación para cada escritura y toma la intención de búsqueda y edición del mensaje del usuario.
+
+- macOS: Detalles conserva los archivos detectados en cada conversación y el recuento de líneas de código. Incluye un visor lateral de imágenes.
+- macOS: Ajustes permite elegir la tipografía de la interfaz.
+
 ## 0.7.11 — 2026-11-25
 
 - macOS: Ollama puede buscar en internet y consultar el tiempo actual desde Nexo en modo solo lectura. La actividad muestra la consulta y el modelo recibe resultados con enlaces a fuentes.

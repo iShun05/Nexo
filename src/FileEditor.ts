@@ -67,6 +67,25 @@ export function createFileEditor(invoke: Invoke, projectId: string, path: string
 }
 
 function quickEditor(invoke: Invoke, projectId: string, path: string, onClose: () => void, initialPage?: number) {
+  if (/\.(png|jpe?g|webp|gif)$/i.test(path)) {
+    const panel = document.createElement("aside");
+    panel.className = "file-editor";
+    panel.setAttribute("aria-label", "Visor de imagen");
+    panel.innerHTML = '<header><strong></strong><button type="button" aria-label="Cerrar imagen">×</button></header><p role="status">Cargando imagen…</p><div class="document-preview"><img hidden></div>';
+    const name = path.split("/").pop() || path;
+    panel.querySelector("strong")!.textContent = name;
+    panel.querySelector("button")!.onclick = onClose;
+    const image = panel.querySelector("img")!;
+    const status = panel.querySelector("p")!;
+    image.alt = name;
+    void invoke<string>("project_document_preview", { projectId, path }).then(async data => {
+      image.src = data;
+      await image.decode();
+      image.hidden = false;
+      status.textContent = "";
+    }).catch(reason => { status.textContent = String(reason); });
+    return panel;
+  }
   if (/\.docx$/i.test(path)) return createDocxEditor(invoke, projectId, path, onClose);
   if (/\.pdf$/i.test(path)) return createPdfEditor(invoke, projectId, path, onClose, initialPage);
   const panel = document.createElement("aside");
