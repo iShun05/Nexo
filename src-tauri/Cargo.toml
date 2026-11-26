@@ -18,8 +18,12 @@ toml = "1"
 tempfile = "3"
 quick-xml = "0.42"
 uuid = { version = "1", features = ["v4"] }
+portable-pty = "0.9.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSOpenPanel", "NSSavePanel", "NSPanel", "NSWindow", "NSResponder", "NSApplication", "std"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSString", "NSURL", "NSGeometry", "NSData", "objc2-core-foundation", "std"] }
+
+[target."cfg(windows)".dependencies]
+clipboard-win = "5.4.1"

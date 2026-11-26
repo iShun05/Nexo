@@ -41,7 +41,17 @@ export function createDesktopPanel(invoke: Invoke, onClose: () => void, suggesti
   }
   const updateOnFocus = () => { if (panel.isConnected) void refresh(true); };
   window.addEventListener("focus", updateOnFocus);
+  const closePanel = () => {
+    if (timer !== undefined) clearTimeout(timer);
+    window.removeEventListener("focus", updateOnFocus);
+    onClose();
+  };
   function render() {
+    if (!status || !status.supported) {
+      panel.innerHTML = `<header><div><h2>Escritorio y permisos</h2></div><button type="button" aria-label="Cerrar">×</button></header><p>${status ? "El control del escritorio y los permisos de privacidad están disponibles en macOS." : "Comprobando las funciones disponibles…"}</p>${message ? `<p class="desktop-message" role="status">${escapeHtml(message)}</p>` : ""}`;
+      panel.querySelector<HTMLButtonElement>("header button")!.onclick = closePanel;
+      return;
+    }
     panel.innerHTML = `<header><div><h2>Escritorio y permisos</h2></div><button type="button" data-action="close" aria-label="Cerrar">×</button></header><p>comprueba los permisos que macOS reconoce para esta instalación de Nexo.</p><div class="desktop-permissions"><div><span>Control de clics y teclado</span><strong>${status ? status.supported ? status.inputControl ? 'permitido' : 'pendiente' : 'no disponible' : 'comprobando…'}</strong>
     ${status?.supported && !status.inputControl ? '<button type="button" data-action="request-input">Solicitar permiso a macOS</button>' : ''}
     <button type="button" data-action="accessibility">Abrir Accesibilidad</button></div><div><span>Grabación de pantalla</span><strong>${status ? status.supported ? status.screenRecording ? 'permitida' : 'no permitida' : 'no disponible' : 'comprobando…'}</strong><button type="button" data-action="screenRecording">Abrir ajustes</button></div><button type="button" class="desktop-refresh" data-action="refresh">Actualizar diagnóstico</button></div><p class="desktop-note">${status && !status.inputControl ? 'en Privacidad y seguridad → Accesibilidad, permite la copia de Nexo.app que está en Aplicaciones. si ya aparece activa y sigue pendiente, vuelve a añadir esa copia y reabre Nexo.' : 'el permiso de grabación de pantalla se comprueba por separado.'}</p><div class="desktop-actions"><p class="desktop-note">Gestiona el acceso de Nexo desde Ajustes del Sistema. Para el dictado del sistema, comprueba también que esté activado en Teclado.</p><div class="desktop-permissions"><button type="button" data-action="dictation">Dictado del sistema</button><button type="button" data-action="microphone">Micrófono</button><button type="button" data-action="files">Archivos y carpetas</button><button type="button" data-action="photos">Fotos</button><button type="button" data-action="fullDisk">Acceso total al disco</button></div><button type="button" data-action="capture" ${!status?.screenRecording || capturing ? "disabled" : ""}>${capturing ? "capturando…" : "Ver pantalla principal"}</button>${screen ? `<img class="desktop-preview" src="${escapeHtml(screen.data)}" alt="vista previa de la pantalla principal"><p class="desktop-note">pulsa la vista previa para elegir un punto y revisa las coordenadas antes de hacer clic.</p>` : ""}<label>Aplicación<input id="desktop-app" value="${escapeHtml(app)}" placeholder="por ejemplo, Safari"></label><button type="button" data-action="activate">Abrir aplicación</button><div class="desktop-coordinates"><label>Posición X<input id="desktop-x" type="number" value="${escapeHtml(x)}" placeholder="0"></label><label>Posición Y<input id="desktop-y" type="number" value="${escapeHtml(y)}" placeholder="0"></label></div><button type="button" data-action="click" ${!status?.inputControl?'disabled':''}>Hacer clic en la posición</button><label>Texto<textarea id="desktop-text" placeholder="texto que se escribirá en la ventana activa">${escapeHtml(text)}</textarea></label><button type="button" data-action="type" ${!status?.inputControl?'disabled':''}>Escribir en 3 segundos</button><p class="desktop-note">después de pulsar «escribir», selecciona la ventana y el campo de destino. el texto se enviará a la ventana activa al terminar la cuenta atrás.</p><button type="button" data-action="cancel" ${timer===undefined?'disabled':''}>Cancelar escritura pendiente</button></div>${message?`<p class="desktop-message" role="status">${escapeHtml(message)}</p>`:''}`;
@@ -61,9 +71,7 @@ export function createDesktopPanel(invoke: Invoke, onClose: () => void, suggesti
     panel.querySelectorAll<HTMLElement>('[data-action]').forEach(button => button.onclick = () => {
       const action = button.dataset.action;
       if (action === "close") {
-        if (timer !== undefined) clearTimeout(timer);
-        window.removeEventListener("focus", updateOnFocus);
-        onClose();
+        closePanel();
         return;
       }
       if (action === "request-input") {

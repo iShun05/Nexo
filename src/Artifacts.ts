@@ -38,13 +38,13 @@ export function attachArtifacts(invoke: Invoke, projectId: string, projectName: 
       };
       const reveal = document.createElement("button");
       reveal.type = "button";
-      reveal.textContent = "Finder";
-      reveal.setAttribute("aria-label", "Mostrar en Finder: " + file.path);
+      reveal.textContent = "Carpeta";
+      reveal.setAttribute("aria-label", "Mostrar en carpeta: " + file.path);
       reveal.onclick = () => void invoke("project_artifact_reveal", { projectId, path: file.path })
         .catch((reason) => { status.textContent = String(reason); });
       const edit = document.createElement("button");
       const canEdit = editable(file);
-      edit.textContent = /\.(pdf|docx)$/i.test(file.path) ? "Ver al lado" : canEdit ? "Editar al lado" : "Abrir en macOS";
+      edit.textContent = /\.(pdf|docx)$/i.test(file.path) ? "Ver al lado" : canEdit ? "Editar al lado" : "Abrir con aplicación";
       edit.onclick = () => {
         if (canEdit) {
           close();

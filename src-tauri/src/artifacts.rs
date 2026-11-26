@@ -135,21 +135,38 @@ pub async fn project_artifacts(
 }
 
 #[tauri::command]
-pub fn project_save_quiz(app: AppHandle, project_id: String, json: String) -> Result<String, String> {
+pub fn project_save_quiz(
+    app: AppHandle,
+    project_id: String,
+    json: String,
+) -> Result<String, String> {
     use std::io::Write;
     if json.len() > 100_000 {
         return Err("El cuestionario supera el tamaño del editor.".into());
     }
-    let value: serde_json::Value = serde_json::from_str(&json).map_err(|_| "El cuestionario no tiene un JSON válido.")?;
-    if !value["title"].is_string() || !value["questions"].as_array().is_some_and(|questions| !questions.is_empty() && questions.len() <= 50) {
+    let value: serde_json::Value =
+        serde_json::from_str(&json).map_err(|_| "El cuestionario no tiene un JSON válido.")?;
+    if !value["title"].is_string()
+        || !value["questions"]
+            .as_array()
+            .is_some_and(|questions| !questions.is_empty() && questions.len() <= 50)
+    {
         return Err("El archivo necesita un título y entre una y cincuenta preguntas.".into());
     }
     let (root, _) = app.state::<Storage>().project_policy(&project_id)?;
     let path = format!("test-{}.json", uuid::Uuid::new_v4().simple());
-    let mut temporary = tempfile::NamedTempFile::new_in(&root).map_err(|error| error.to_string())?;
-    temporary.write_all(json.as_bytes()).map_err(|error| error.to_string())?;
-    temporary.as_file().sync_all().map_err(|error| error.to_string())?;
-    temporary.persist_noclobber(root.join(&path)).map_err(|error| error.to_string())?;
+    let mut temporary =
+        tempfile::NamedTempFile::new_in(&root).map_err(|error| error.to_string())?;
+    temporary
+        .write_all(json.as_bytes())
+        .map_err(|error| error.to_string())?;
+    temporary
+        .as_file()
+        .sync_all()
+        .map_err(|error| error.to_string())?;
+    temporary
+        .persist_noclobber(root.join(&path))
+        .map_err(|error| error.to_string())?;
     Ok(path)
 }
 
@@ -169,33 +186,69 @@ pub async fn project_search_content(
     case_sensitive: bool,
 ) -> Result<Vec<SearchMatch>, String> {
     let query = query.trim();
-    if query.is_empty() || query.len() > 256 || path_filter.len() > 300 || query.contains(['\r', '\n']) {
+    if query.is_empty()
+        || query.len() > 256
+        || path_filter.len() > 300
+        || query.contains(['\r', '\n'])
+    {
         return Err("Introduce texto de búsqueda de una línea.".into());
     }
-    let needle = if case_sensitive { query.to_owned() } else { query.to_lowercase() };
+    let needle = if case_sensitive {
+        query.to_owned()
+    } else {
+        query.to_lowercase()
+    };
     let path_filter = path_filter.to_lowercase();
     tauri::async_runtime::spawn_blocking(move || {
         let (root, _) = app.state::<Storage>().project_policy(&project_id)?;
         let mut matches = Vec::new();
         let mut read = 0_u64;
         for file in find_artifacts(&root, 4200) {
-            if !file.previewable || file.size > 100_000 || !file.path.to_lowercase().contains(&path_filter) { continue; }
-            if read >= 24_000_000 { break; }
-            let Ok((path, true)) = resolve(&root, &file.path) else { continue; };
-            let Ok(handle) = fs::File::open(path) else { continue; };
+            if !file.previewable
+                || file.size > 100_000
+                || !file.path.to_lowercase().contains(&path_filter)
+            {
+                continue;
+            }
+            if read >= 24_000_000 {
+                break;
+            }
+            let Ok((path, true)) = resolve(&root, &file.path) else {
+                continue;
+            };
+            let Ok(handle) = fs::File::open(path) else {
+                continue;
+            };
             let mut text = String::new();
-            if handle.take(100_001).read_to_string(&mut text).is_err() || text.len() > 100_000 || text.contains('\0') { continue; }
+            if handle.take(100_001).read_to_string(&mut text).is_err()
+                || text.len() > 100_000
+                || text.contains('\0')
+            {
+                continue;
+            }
             read += text.len() as u64;
             for (index, line) in text.lines().enumerate() {
-                let hit = if case_sensitive { line.contains(&needle) } else { line.to_lowercase().contains(&needle) };
+                let hit = if case_sensitive {
+                    line.contains(&needle)
+                } else {
+                    line.to_lowercase().contains(&needle)
+                };
                 if hit {
-                    matches.push(SearchMatch { path: file.path.clone(), line: index + 1, text: line.trim().chars().take(350).collect() });
-                    if matches.len() >= 200 { return Ok(matches); }
+                    matches.push(SearchMatch {
+                        path: file.path.clone(),
+                        line: index + 1,
+                        text: line.trim().chars().take(350).collect(),
+                    });
+                    if matches.len() >= 200 {
+                        return Ok(matches);
+                    }
                 }
             }
         }
         Ok(matches)
-    }).await.map_err(|error| error.to_string())?
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[derive(Serialize)]
@@ -214,7 +267,8 @@ pub struct ArtifactVersions {
 
 fn version_bytes(path: &Path) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
-    fs::File::open(path).and_then(|file| file.take(20_971_521).read_to_end(&mut bytes))
+    fs::File::open(path)
+        .and_then(|file| file.take(20_971_521).read_to_end(&mut bytes))
         .map_err(|error| error.to_string())?;
     if bytes.len() > 20_971_520 {
         return Err("Las versiones admiten archivos de hasta 20 MB.".into());
@@ -225,15 +279,30 @@ fn version_bytes(path: &Path) -> Result<Vec<u8>, String> {
 fn save_artifact_version(directory: &Path, bytes: &[u8]) -> Result<(), String> {
     use std::io::Write;
     fs::create_dir_all(directory).map_err(|error| error.to_string())?;
-    if fs::read_dir(directory).map_err(|error| error.to_string())?.count() >= 20 {
+    if fs::read_dir(directory)
+        .map_err(|error| error.to_string())?
+        .count()
+        >= 20
+    {
         return Err("El archivo ya tiene 20 versiones guardadas.".into());
     }
-    let id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-        .map_err(|error| error.to_string())?.as_millis().to_string();
-    let mut temporary = tempfile::NamedTempFile::new_in(directory).map_err(|error| error.to_string())?;
-    temporary.write_all(bytes).map_err(|error| error.to_string())?;
-    temporary.as_file().sync_all().map_err(|error| error.to_string())?;
-    temporary.persist_noclobber(directory.join(id)).map_err(|error| error.to_string())?;
+    let id = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|error| error.to_string())?
+        .as_millis()
+        .to_string();
+    let mut temporary =
+        tempfile::NamedTempFile::new_in(directory).map_err(|error| error.to_string())?;
+    temporary
+        .write_all(bytes)
+        .map_err(|error| error.to_string())?;
+    temporary
+        .as_file()
+        .sync_all()
+        .map_err(|error| error.to_string())?;
+    temporary
+        .persist_noclobber(directory.join(id))
+        .map_err(|error| error.to_string())?;
     Ok(())
 }
 
@@ -356,10 +425,18 @@ pub fn project_artifact_reveal(
         .spawn()
         .map(|_| ())
         .map_err(|e| e.to_string());
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        return std::process::Command::new("explorer.exe")
+            .arg(format!("/select,{}", target.display()))
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string());
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = target;
-        Err("localizar en Finder requiere macOS.".into())
+        Err("localizar este archivo no está disponible en esta plataforma.".into())
     }
 }
 
@@ -463,10 +540,18 @@ pub fn project_artifact_open(
                 Err("macOS no pudo abrir el archivo.".into())
             }
         });
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        return std::process::Command::new("explorer.exe")
+            .arg(target)
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| error.to_string());
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = target;
-        Err("Esta acción requiere macOS.".into())
+        Err("Abrir este archivo no está disponible en esta plataforma.".into())
     }
 }
 
@@ -600,12 +685,21 @@ pub async fn project_pdf_edit(
         {
             return Err("El editor necesita un PDF.".into());
         }
-        if note_position.is_some_and(|(x, y)| !(0.0..=1.0).contains(&x) || !(0.0..=1.0).contains(&y)) {
+        if note_position
+            .is_some_and(|(x, y)| !(0.0..=1.0).contains(&x) || !(0.0..=1.0).contains(&y))
+        {
             return Err("La posición no pertenece a la página.".into());
         }
         let annotation = match (note_page, note.as_deref()) {
             (None, None) => None,
-            (Some(page), Some(content)) if rotate.is_none() && !content.trim().is_empty() && content.len() <= 4000 && !content.contains('\0') => Some((page, content, note_position)),
+            (Some(page), Some(content))
+                if rotate.is_none()
+                    && !content.trim().is_empty()
+                    && content.len() <= 4000
+                    && !content.contains('\0') =>
+            {
+                Some((page, content, note_position))
+            }
             _ => return Err("Indica una nota y una página válidas.".into()),
         };
         crate::documents::edit_pdf(&target, rotate, annotation)
@@ -613,10 +707,15 @@ pub async fn project_pdf_edit(
     #[cfg(target_os = "macos")]
     if writes_annotation {
         let (sender, mut result) = tauri::async_runtime::channel(1);
-        dispatcher.run_on_main_thread(move || {
-            let _ = sender.try_send(operation());
-        }).map_err(|error| error.to_string())?;
-        return result.recv().await.ok_or("PDFKit no devolvió el resultado de la anotación.")?;
+        dispatcher
+            .run_on_main_thread(move || {
+                let _ = sender.try_send(operation());
+            })
+            .map_err(|error| error.to_string())?;
+        return result
+            .recv()
+            .await
+            .ok_or("PDFKit no devolvió el resultado de la anotación.")?;
     }
     #[cfg(not(target_os = "macos"))]
     let _ = (dispatcher, writes_annotation);
@@ -654,15 +753,25 @@ pub async fn project_docx_edit(
 }
 
 #[tauri::command]
-pub async fn project_docx_runs(app: AppHandle, project_id: String, path: String) -> Result<Vec<Vec<(usize, String)>>, String> {
+pub async fn project_docx_runs(
+    app: AppHandle,
+    project_id: String,
+    path: String,
+) -> Result<Vec<Vec<(usize, String)>>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let (root, _) = app.state::<Storage>().project_policy(&project_id)?;
         let (target, _) = resolve(&root, &path)?;
-        if !target.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case("docx")) {
+        if !target
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("docx"))
+        {
             return Err("El editor necesita un DOCX.".into());
         }
         crate::documents::docx_text_runs(&target)
-    }).await.map_err(|error| error.to_string())?
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -692,12 +801,17 @@ pub async fn project_document_preview(
             .as_str()
         {
             format @ ("png" | "jpg" | "jpeg" | "webp" | "gif") => {
-                use base64::{Engine, engine::general_purpose::STANDARD};
+                use base64::{engine::general_purpose::STANDARD, Engine};
                 let bytes = version_bytes(&target)?;
                 let mime = if format == "jpg" { "jpeg" } else { format };
-                Ok(format!("data:image/{mime};base64,{}", STANDARD.encode(bytes)))
+                Ok(format!(
+                    "data:image/{mime};base64,{}",
+                    STANDARD.encode(bytes)
+                ))
             }
-            "pdf" if text_only == Some(true) => crate::documents::pdf_page_text(&target, page.unwrap_or(1)),
+            "pdf" if text_only == Some(true) => {
+                crate::documents::pdf_page_text(&target, page.unwrap_or(1))
+            }
             "pdf" => crate::documents::pdf_preview(&target, page.unwrap_or(1)),
             "docx" if layout == Some(true) => crate::documents::docx_layout_preview(&target),
             "docx" => {
@@ -733,9 +847,17 @@ pub fn project_reveal_root(app: AppHandle, project_id: String) -> Result<(), Str
         .spawn()
         .map(|_| ())
         .map_err(|error| error.to_string());
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        return std::process::Command::new("explorer.exe")
+            .arg(root)
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| error.to_string());
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = root;
-        Err("Abrir en Finder requiere macOS.".into())
+        Err("Abrir esta carpeta no está disponible en esta plataforma.".into())
     }
 }

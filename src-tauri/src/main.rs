@@ -57,6 +57,11 @@ fn copy_message_text(text: String) -> Result<(), String> {
             return Ok(());
         }
     }
+    #[cfg(windows)]
+    {
+        return clipboard_win::set_clipboard_string(&text).map_err(|error| error.to_string());
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     Err("no se pudo escribir en el portapapeles.".into())
 }
 
@@ -72,9 +77,22 @@ async fn read_clipboard_text() -> Result<String, String> {
         if !output.status.success() || output.stdout.len() > 500_000 {
             return Err("No se pudo leer el texto del portapapeles o supera el límite.".into());
         }
-        String::from_utf8(output.stdout).map_err(|_| "El portapapeles no contiene texto UTF-8.".into())
-    }).await.map_err(|error| error.to_string())?;
-    #[cfg(not(target_os = "macos"))]
+        String::from_utf8(output.stdout)
+            .map_err(|_| "El portapapeles no contiene texto UTF-8.".into())
+    })
+    .await
+    .map_err(|error| error.to_string())?;
+    #[cfg(windows)]
+    return tauri::async_runtime::spawn_blocking(|| {
+        let text = clipboard_win::get_clipboard_string().map_err(|error| error.to_string())?;
+        if text.len() > 500_000 {
+            return Err("El portapapeles supera el límite admitido.".into());
+        }
+        Ok(text)
+    })
+    .await
+    .map_err(|error| error.to_string())?;
+    #[cfg(not(any(target_os = "macos", windows)))]
     Err("Este atajo de portapapeles requiere macOS.".into())
 }
 

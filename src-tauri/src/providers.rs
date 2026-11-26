@@ -416,7 +416,9 @@ Para el test solicitado, responde con un único bloque Markdown de lenguaje nexo
 Los tipos admitidos son true-false, single y multiple. Usa cuatro opciones para single y multiple si no se solicita otra cantidad. Para multiple selecciona todas las correctas con índices de base cero. Para single y true-false especifica un solo índice. Incluye pistas progresivas que no revelen de entrada la solución y una explicación por pregunta. Antes de responder, verifica que cada índice de correct coincide exactamente con la opción correcta y con la explicación. En verdadero/falso, si usas el orden del ejemplo, Verdadero es 0 y Falso es 1. No señales las soluciones fuera del JSON. El máximo es 50 preguntas por bloque."#;
 
 pub(crate) fn quiz_topic(request: &str) -> Option<&str> {
-    request.trim_start().strip_prefix("/test")
+    request
+        .trim_start()
+        .strip_prefix("/test")
         .filter(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
         .map(str::trim_start)
 }
@@ -435,7 +437,8 @@ pub async fn provider_send(app: AppHandle, mut request: Request) -> Result<(), S
             request.text = format!("Prepara un test interactivo. {topic}");
         }
     }
-    let local_request = (request.provider == "ollama" && !request.patch_mode).then(|| request.text.clone());
+    let local_request =
+        (request.provider == "ollama" && !request.patch_mode).then(|| request.text.clone());
     let paths = request.images.clone();
     let budget = if request.provider == "ollama" {
         3_600
@@ -501,10 +504,13 @@ pub async fn provider_send(app: AppHandle, mut request: Request) -> Result<(), S
         if jobs.contains_key(&request.thread_id) {
             return Err("este hilo ya tiene una respuesta en curso.".into());
         }
-        jobs.insert(request.thread_id.clone(), ActiveTurn {
-            run_id: request.run_id.clone(),
-            cancel: cancel.clone(),
-        });
+        jobs.insert(
+            request.thread_id.clone(),
+            ActiveTurn {
+                run_id: request.run_id.clone(),
+                cancel: cancel.clone(),
+            },
+        );
         state
             .pauses
             .lock()
@@ -554,10 +560,14 @@ pub async fn provider_send(app: AppHandle, mut request: Request) -> Result<(), S
             .map(|sandbox| sandbox.path.as_path())
             .unwrap_or(cwd.as_path());
         let capture_before = if request.provider != "team"
-            && (request.full_access || local_request.as_deref().is_some_and(|text| {
-                let previous = history.iter().rev().find(|message| role(message) == "user");
-                crate::local::file_write_for_turn(text, previous.map(|message| message.text.as_str()))
-            }))
+            && (request.full_access
+                || local_request.as_deref().is_some_and(|text| {
+                    let previous = history.iter().rev().find(|message| role(message) == "user");
+                    crate::local::file_write_for_turn(
+                        text,
+                        previous.map(|message| message.text.as_str()),
+                    )
+                }))
             && !request.patch_mode
         {
             match crate::changes::capture_project(&cwd) {
@@ -703,7 +713,13 @@ fn parallel_team(
         emit(progress(&id, &label, "pending", "stage"));
         tasks.push((id, label, route, model, role, present(route)));
     }
-    if !checkpoint(pause, cancel, "parallel-start", "inicio de las tareas paralelas", emit) {
+    if !checkpoint(
+        pause,
+        cancel,
+        "parallel-start",
+        "inicio de las tareas paralelas",
+        emit,
+    ) {
         return Ok(());
     }
     let results = std::thread::scope(|scope| {
@@ -753,22 +769,38 @@ fn parallel_team(
             task.join().unwrap_or_else(|_| Err("una tarea del equipo terminó inesperadamente.".into()))
         }).collect::<Vec<_>>()
     });
-    if cancel.load(Ordering::Acquire) { return Ok(()); }
-    if !checkpoint(pause, cancel, "parallel-results", "publicar las aportaciones", emit) { return Ok(()); }
+    if cancel.load(Ordering::Acquire) {
+        return Ok(());
+    }
+    if !checkpoint(
+        pause,
+        cancel,
+        "parallel-results",
+        "publicar las aportaciones",
+        emit,
+    ) {
+        return Ok(());
+    }
     let mut failures = Vec::new();
     let mut completed = false;
     for result in results {
         match result {
             Ok((label, text)) => {
                 completed = true;
-                emit(json!({"kind":"delta","text":format!("\n\n### {label}\n\n{}", strip_patch_chunks(&text))}));
+                emit(
+                    json!({"kind":"delta","text":format!("\n\n### {label}\n\n{}", strip_patch_chunks(&text))}),
+                );
             }
             Err(error) => failures.push(error),
         }
     }
-    if !completed { return Err(failures.join("\n")); }
+    if !completed {
+        return Err(failures.join("\n"));
+    }
     if !failures.is_empty() {
-        emit(json!({"kind":"delta","text":format!("\n\nTareas sin resultado: {}", failures.join("; "))}));
+        emit(
+            json!({"kind":"delta","text":format!("\n\nTareas sin resultado: {}", failures.join("; "))}),
+        );
     }
     Ok(())
 }
@@ -1089,6 +1121,25 @@ pub(crate) fn binary_candidates(name: &str) -> Vec<PathBuf> {
             home.join(".gemini/antigravity/bin"),
         ]);
     }
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(home) = env::var_os("USERPROFILE").map(PathBuf::from) {
+            dirs.extend([
+                home.join(".local/bin"),
+                home.join(".gemini/antigravity/bin"),
+            ]);
+        }
+        if let Some(apps) = env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+            dirs.extend([
+                apps.join("Microsoft/WinGet/Links"),
+                apps.join("Programs/Ollama"),
+                apps.join("Programs/Git/cmd"),
+            ]);
+        }
+        if let Some(program_files) = env::var_os("ProgramFiles").map(PathBuf::from) {
+            dirs.push(program_files.join("Git/cmd"));
+        }
+    }
     if cfg!(target_os = "macos") {
         dirs.extend(
             [
@@ -1102,6 +1153,7 @@ pub(crate) fn binary_candidates(name: &str) -> Vec<PathBuf> {
     }
     let mut seen = HashSet::new();
     dirs.into_iter()
+        .filter(|directory| directory.is_absolute())
         .map(|directory| directory.join(&binary))
         .filter(|path| path.is_file())
         .filter(|path| seen.insert(path.canonicalize().unwrap_or_else(|_| path.clone())))
@@ -1227,18 +1279,25 @@ mod live_ollama_validation {
         turn.text = "quiero que esté en /Users/alguien/Downloads".into();
         turn.local_request = Some(turn.text.clone());
         local::run(&turn, None).unwrap_or_else(|error| panic!("{error}; {:?}", responses.borrow()));
-        assert_eq!(fs::read_to_string(downloads.path().join("hola.html")).unwrap(), "<h1>Hola</h1>");
+        assert_eq!(
+            fs::read_to_string(downloads.path().join("hola.html")).unwrap(),
+            "<h1>Hola</h1>"
+        );
         assert_eq!(grants.get(), 1);
         turn.history.clear();
         turn.text = "Edita el archivo nota.txt del proyecto: reemplaza PENDIENTE por LISTO.".into();
         fs::write(project.path().join("nota.txt"), "Estado: PENDIENTE").unwrap();
         turn.local_request = Some(turn.text.clone());
         local::run(&turn, None).unwrap_or_else(|error| panic!("{error}; {:?}", responses.borrow()));
-        assert_eq!(fs::read_to_string(project.path().join("nota.txt")).unwrap(), "Estado: LISTO");
+        assert_eq!(
+            fs::read_to_string(project.path().join("nota.txt")).unwrap(),
+            "Estado: LISTO"
+        );
         assert_eq!(grants.get(), 2);
 
         turn.history.clear();
-        turn.text = "/crear proyecto exacto.txt\nLa palabra Descargas es parte del contenido.".into();
+        turn.text =
+            "/crear proyecto exacto.txt\nLa palabra Descargas es parte del contenido.".into();
         turn.local_request = Some(turn.text.clone());
         local::run(&turn, None).unwrap();
         assert_eq!(
@@ -1254,9 +1313,13 @@ mod live_ollama_validation {
             turn.local_request = Some(turn.text.clone());
             local::run(&turn, None).unwrap();
             assert_eq!(grants.get(), 4);
-            assert!(responses.borrow().iter().any(|event|
-                event["kind"] == "delta" && event["text"] == "Abrí Finder en el Mac."
-            ));
+            assert!(
+                responses
+                    .borrow()
+                    .iter()
+                    .any(|event| event["kind"] == "delta"
+                        && event["text"] == "Abrí Finder en el Mac.")
+            );
         }
     }
 }

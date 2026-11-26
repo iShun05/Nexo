@@ -1,5 +1,8 @@
-//! Real shell sessions backed by a Unix PTY.
+//! Shell sessions backed by the platform's native pseudo-terminal.
 
+use portable_pty::{
+    native_pty_system, Child, ChildKiller, CommandBuilder, MasterPty, PtySize, PtySystem, SlavePty,
+};
 use std::{
     collections::HashMap,
     io::{Read, Write},
@@ -9,58 +12,16 @@ use std::{
 };
 use tauri::{AppHandle, Emitter, State};
 
-#[cfg(unix)]
-use std::{
-    ffi::CString,
-    os::fd::{AsRawFd, FromRawFd, RawFd},
-};
-
-#[cfg(unix)]
-struct Master {
-    file: std::fs::File,
-}
-
-#[cfg(unix)]
-impl Master {
-    fn resize(&self, cols: u16, rows: u16) -> Result<(), String> {
-        let size = libc::winsize {
-            ws_row: rows.max(1),
-            ws_col: cols.max(1),
-            ws_xpixel: 0,
-            ws_ypixel: 0,
-        };
-        let result = unsafe { libc::ioctl(self.file.as_raw_fd(), libc::TIOCSWINSZ, &size) };
-        if result == 0 {
-            Ok(())
-        } else {
-            Err(std::io::Error::last_os_error().to_string())
-        }
-    }
-}
-
-#[cfg(unix)]
-struct Child {
-    pid: libc::pid_t,
-}
-
-#[cfg(unix)]
-impl Child {
-    fn kill(&mut self) {
-        unsafe {
-            libc::kill(-self.pid, libc::SIGKILL);
-            libc::kill(self.pid, libc::SIGKILL);
-        }
-    }
-}
+type SharedMaster = Arc<Mutex<Box<dyn MasterPty + Send>>>;
+type SharedWriter = Arc<Mutex<Box<dyn Write + Send>>>;
+type SharedChild = Arc<Mutex<Box<dyn Child + Send + Sync>>>;
 
 struct Session {
     token: Arc<()>,
-    #[cfg(unix)]
-    master: Arc<Mutex<Master>>,
-    #[cfg(unix)]
-    writer: Arc<Mutex<std::fs::File>>,
-    #[cfg(unix)]
-    child: Arc<Mutex<Child>>,
+    master: SharedMaster,
+    writer: SharedWriter,
+    child: SharedChild,
+    killer: Arc<Mutex<Box<dyn ChildKiller + Send + Sync>>>,
 }
 
 pub struct TerminalState {
@@ -77,11 +38,10 @@ impl Default for TerminalState {
 
 impl TerminalState {
     pub fn shutdown(&self) {
-        #[cfg(unix)]
         if let Ok(mut sessions) = self.sessions.lock() {
             for (_, session) in sessions.drain() {
-                if let Ok(mut child) = session.child.lock() {
-                    child.kill();
+                if let Ok(mut killer) = session.killer.lock() {
+                    let _ = killer.kill();
                 }
             }
         }
@@ -101,133 +61,6 @@ struct TerminalExit {
     tab_id: String,
 }
 
-#[cfg(unix)]
-fn open_shell(
-    path: &Path,
-    cols: u16,
-    rows: u16,
-    login: Option<&str>,
-    remote: Option<&str>,
-    command: Option<&str>,
-) -> Result<(Master, std::fs::File, Child, Box<dyn Read + Send>), String> {
-    let cwd = CString::new(path.as_os_str().as_encoded_bytes())
-        .map_err(|_| "terminal path contains NUL".to_string())?;
-    let remote_args;
-    let command_args;
-    if command.is_some() && (remote.is_some() || login.is_some()) {
-        return Err("El comando necesita una pestaña local propia.".into());
-    }
-    let (program, arguments): (_, &[&str]) = if let Some(alias) = remote {
-        if login.is_some() || !valid_ssh_alias(alias) {
-            return Err("alias SSH inválido.".into());
-        }
-        remote_args = [
-            "-tt",
-            "-o",
-            "ForwardAgent=no",
-            "-o",
-            "ClearAllForwardings=yes",
-            "--",
-            alias,
-        ];
-        ("/usr/bin/ssh".into(), &remote_args)
-    } else if let Some(command) = command {
-        command_args = ["-lc", command];
-        (
-            std::env::var_os("SHELL")
-                .unwrap_or_else(|| "/bin/sh".into())
-                .into(),
-            &command_args,
-        )
-    } else {
-        match login {
-            Some("claude") => (
-                crate::providers::find_binary("claude").ok_or("Claude Code no está instalado.")?,
-                &["auth", "login", "--claudeai"],
-            ),
-            Some("antigravity") => (crate::antigravity::acp_binary()?, &["acp", "--login"]),
-            Some(_) => return Err("proveedor de inicio de sesión desconocido.".into()),
-            None => (
-                std::env::var_os("SHELL")
-                    .unwrap_or_else(|| "/bin/sh".into())
-                    .into(),
-                &["-l"],
-            ),
-        }
-    };
-    let program = CString::new(program.as_os_str().as_encoded_bytes())
-        .map_err(|_| "la ruta del programa no es válida.")?;
-    let arguments = arguments
-        .iter()
-        .map(|argument| CString::new(*argument))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|_| "los argumentos no son válidos.")?;
-    // Prepare every argument and variable before forking the multithreaded app.
-    let mut environment: Vec<CString> = std::env::vars_os()
-        .filter(|(key, _)| key != "TERM" && key != "COLORTERM")
-        .filter_map(|(mut key, value)| {
-            key.push("=");
-            key.push(value);
-            CString::new(key.as_encoded_bytes()).ok()
-        })
-        .collect();
-    environment.push(c"TERM=xterm-256color".to_owned());
-    environment.push(c"COLORTERM=truecolor".to_owned());
-    let envp: Vec<_> = environment
-        .iter()
-        .map(|value| value.as_ptr())
-        .chain(std::iter::once(std::ptr::null()))
-        .collect();
-    let argv: Vec<_> = std::iter::once(program.as_ptr())
-        .chain(arguments.iter().map(|argument| argument.as_ptr()))
-        .chain(std::iter::once(std::ptr::null()))
-        .collect();
-    let mut master_fd: libc::c_int = -1;
-    let mut size = libc::winsize {
-        ws_row: rows.max(1),
-        ws_col: cols.max(1),
-        ws_xpixel: 0,
-        ws_ypixel: 0,
-    };
-    let pid = unsafe {
-        libc::forkpty(
-            &mut master_fd,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            &mut size,
-        )
-    };
-    if pid < 0 {
-        return Err(std::io::Error::last_os_error().to_string());
-    }
-    if pid == 0 {
-        unsafe {
-            if libc::chdir(cwd.as_ptr()) != 0 {
-                libc::_exit(126);
-            }
-            libc::execve(program.as_ptr(), argv.as_ptr(), envp.as_ptr());
-            libc::_exit(127);
-        }
-    }
-    unsafe {
-        libc::fcntl(master_fd, libc::F_SETFD, libc::FD_CLOEXEC);
-    }
-    let file = unsafe { std::fs::File::from_raw_fd(master_fd as RawFd) };
-    let mut child = Child { pid };
-    let descriptors = (|| Ok::<_, std::io::Error>((file.try_clone()?, file.try_clone()?)))();
-    match descriptors {
-        Ok((reader, writer)) => Ok((Master { file }, writer, child, Box::new(reader))),
-        Err(error) => {
-            child.kill();
-            unsafe {
-                libc::waitpid(pid, std::ptr::null_mut(), 0);
-            }
-            Err(error.to_string())
-        }
-    }
-}
-
-#[cfg(unix)]
 fn valid_ssh_alias(alias: &str) -> bool {
     !alias.is_empty()
         && alias.len() <= 100
@@ -235,6 +68,136 @@ fn valid_ssh_alias(alias: &str) -> bool {
         && alias
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+}
+
+fn shell_program() -> (String, Vec<String>) {
+    #[cfg(windows)]
+    {
+        let shell = std::env::var("COMSPEC").unwrap_or_else(|_| "powershell.exe".into());
+        if shell.to_ascii_lowercase().ends_with("cmd.exe") {
+            return (shell, vec![]);
+        }
+        return (shell, vec!["-NoLogo".into()]);
+    }
+    #[cfg(not(windows))]
+    {
+        (
+            std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into()),
+            vec!["-l".into()],
+        )
+    }
+}
+
+fn command_for(
+    login: Option<&str>,
+    remote: Option<&str>,
+    command: Option<&str>,
+) -> Result<CommandBuilder, String> {
+    if command.is_some() && (remote.is_some() || login.is_some()) {
+        return Err("El comando necesita una pestaña local propia.".into());
+    }
+    if let Some(alias) = remote {
+        if login.is_some() || !valid_ssh_alias(alias) {
+            return Err("alias SSH inválido.".into());
+        }
+        let mut builder = CommandBuilder::new("ssh");
+        builder.args([
+            "-tt",
+            "-o",
+            "ForwardAgent=no",
+            "-o",
+            "ClearAllForwardings=yes",
+            "--",
+            alias,
+        ]);
+        return Ok(builder);
+    }
+    if let Some(command) = command {
+        let (shell, _) = shell_program();
+        let mut builder = CommandBuilder::new(shell);
+        #[cfg(windows)]
+        {
+            let is_cmd = std::env::var("COMSPEC")
+                .map(|shell| shell.to_ascii_lowercase().ends_with("cmd.exe"))
+                .unwrap_or(true);
+            if is_cmd {
+                builder.args(["/C", command]);
+            } else {
+                builder.args(["-NoLogo", "-Command", command]);
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            builder.args(["-lc", command]);
+        }
+        return Ok(builder);
+    }
+    match login {
+        Some("claude") => {
+            let mut builder = CommandBuilder::new(
+                crate::providers::find_binary("claude").ok_or("Claude Code no está instalado.")?,
+            );
+            builder.args(["auth", "login", "--claudeai"]);
+            Ok(builder)
+        }
+        Some("antigravity") => {
+            let mut builder = CommandBuilder::new(crate::antigravity::acp_binary()?);
+            builder.args(["acp", "--login"]);
+            Ok(builder)
+        }
+        Some(_) => Err("proveedor de inicio de sesión desconocido.".into()),
+        None => {
+            let (shell, args) = shell_program();
+            let mut builder = CommandBuilder::new(shell);
+            builder.args(args);
+            Ok(builder)
+        }
+    }
+}
+
+fn open_shell(
+    path: &Path,
+    cols: u16,
+    rows: u16,
+    login: Option<&str>,
+    remote: Option<&str>,
+    command: Option<&str>,
+) -> Result<
+    (
+        Box<dyn MasterPty + Send>,
+        Box<dyn Write + Send>,
+        Box<dyn Child + Send + Sync>,
+        Box<dyn Read + Send>,
+    ),
+    String,
+> {
+    let system = native_pty_system();
+    let pair = system
+        .openpty(PtySize {
+            rows: rows.max(1),
+            cols: cols.max(1),
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .map_err(|error| error.to_string())?;
+    let mut builder = command_for(login, remote, command)?;
+    builder.cwd(path);
+    builder.env("TERM", "xterm-256color");
+    builder.env("COLORTERM", "truecolor");
+    let child = pair
+        .slave
+        .spawn_command(builder)
+        .map_err(|error| error.to_string())?;
+    drop(pair.slave);
+    let reader = pair
+        .master
+        .try_clone_reader()
+        .map_err(|error| error.to_string())?;
+    let writer = pair
+        .master
+        .take_writer()
+        .map_err(|error| error.to_string())?;
+    Ok((pair.master, writer, child, reader))
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -263,13 +226,8 @@ pub fn terminal_open(
     if !cwd.is_dir() {
         return Err("terminal path is not a directory".into());
     }
-    #[cfg(not(unix))]
-    {
-        let _ = (app, state, cwd, cols, rows, remote, command);
-        return Err("embedded terminal is unavailable on this platform".into());
-    }
-    #[cfg(unix)]
-    let (master, writer, child, reader) = open_shell(
+
+    let (master, writer, mut child, mut reader) = open_shell(
         &cwd,
         cols,
         rows,
@@ -277,75 +235,61 @@ pub fn terminal_open(
         remote.as_deref(),
         command.as_deref(),
     )?;
-    #[cfg(unix)]
-    let pid = child.pid;
-    #[cfg(unix)]
     let token = Arc::new(());
-    #[cfg(unix)]
+    let killer = child.clone_killer();
     let session = Session {
         token: token.clone(),
         master: Arc::new(Mutex::new(master)),
         writer: Arc::new(Mutex::new(writer)),
         child: Arc::new(Mutex::new(child)),
+        killer: Arc::new(Mutex::new(killer)),
     };
-    #[cfg(unix)]
     {
         let mut sessions = state
             .sessions
             .lock()
             .map_err(|_| "terminal state poisoned")?;
         if sessions.contains_key(&tab_id) {
-            session
-                .child
-                .lock()
-                .map_err(|_| "terminal child poisoned")?
-                .kill();
-            unsafe {
-                libc::waitpid(pid, std::ptr::null_mut(), 0);
+            drop(sessions);
+            if let Ok(mut killer) = session.killer.lock() {
+                let _ = killer.kill();
+            }
+            if let Ok(mut child) = session.child.lock() {
+                let _ = child.wait();
             }
             return Err("ya existe esa pestaña.".into());
         }
         sessions.insert(tab_id.clone(), session);
     }
-    #[cfg(unix)]
-    {
-        let exit_app = app.clone();
-        let exit_state = state.inner().sessions.clone();
-        let exit_id = tab_id.clone();
-        thread::spawn(move || {
-            let mut reader = reader;
-            let mut bytes = [0u8; 8192];
-            while let Ok(n) = reader.read(&mut bytes) {
-                if n == 0 {
-                    break;
-                }
-                let _ = exit_app.emit(
-                    "terminal-output",
-                    TerminalOutput {
-                        tab_id: exit_id.clone(),
-                        bytes: bytes[..n].to_vec(),
-                    },
-                );
+    let exit_app = app.clone();
+    let exit_state = state.inner().sessions.clone();
+    let exit_id = tab_id.clone();
+    thread::spawn(move || {
+        let mut bytes = [0u8; 8192];
+        while let Ok(n) = reader.read(&mut bytes) {
+            if n == 0 {
+                break;
             }
-            if let Ok(mut map) = exit_state.lock() {
-                if map
-                    .get(&exit_id)
-                    .map(|s| Arc::ptr_eq(&s.token, &token))
-                    .unwrap_or(false)
-                {
-                    map.remove(&exit_id);
-                }
+            let _ = exit_app.emit(
+                "terminal-output",
+                TerminalOutput {
+                    tab_id: exit_id.clone(),
+                    bytes: bytes[..n].to_vec(),
+                },
+            );
+        }
+        let _ = child.wait();
+        if let Ok(mut map) = exit_state.lock() {
+            if map
+                .get(&exit_id)
+                .map(|session| Arc::ptr_eq(&session.token, &token))
+                .unwrap_or(false)
+            {
+                map.remove(&exit_id);
             }
-            unsafe {
-                while libc::waitpid(pid, std::ptr::null_mut(), 0) < 0 {
-                    if std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
-                        break;
-                    }
-                }
-            }
-            let _ = app.emit("terminal-exit", TerminalExit { tab_id: exit_id });
-        });
-    }
+        }
+        let _ = app.emit("terminal-exit", TerminalExit { tab_id: exit_id });
+    });
     Ok(())
 }
 
@@ -355,34 +299,26 @@ pub async fn terminal_write(
     tab_id: String,
     data: String,
 ) -> Result<(), String> {
-    #[cfg(not(unix))]
-    {
-        let _ = (state, tab_id, data);
-        return Err("embedded terminal is unavailable on this platform".into());
-    }
-    #[cfg(unix)]
-    {
-        let writer = {
-            let sessions = state
-                .sessions
-                .lock()
-                .map_err(|_| "terminal state poisoned")?;
-            sessions
-                .get(&tab_id)
-                .ok_or("terminal session not found")?
-                .writer
-                .clone()
-        };
-        tauri::async_runtime::spawn_blocking(move || {
-            writer
-                .lock()
-                .map_err(|_| "terminal writer poisoned")?
-                .write_all(data.as_bytes())
-                .map_err(|error| format!("terminal write failed: {error}"))
-        })
-        .await
-        .map_err(|error| error.to_string())?
-    }
+    let writer = {
+        let sessions = state
+            .sessions
+            .lock()
+            .map_err(|_| "terminal state poisoned")?;
+        sessions
+            .get(&tab_id)
+            .ok_or("terminal session not found")?
+            .writer
+            .clone()
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        writer
+            .lock()
+            .map_err(|_| "terminal writer poisoned")?
+            .write_all(data.as_bytes())
+            .map_err(|error| format!("terminal write failed: {error}"))
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -392,63 +328,42 @@ pub fn terminal_resize(
     cols: u16,
     rows: u16,
 ) -> Result<(), String> {
-    #[cfg(not(unix))]
-    {
-        let _ = (state, tab_id, cols, rows);
-        return Err("embedded terminal is unavailable on this platform".into());
-    }
-    #[cfg(unix)]
-    {
-        let sessions = state
-            .sessions
-            .lock()
-            .map_err(|_| "terminal state poisoned")?;
-        let session = sessions
-            .get(&tab_id)
-            .ok_or_else(|| "terminal session not found".to_string())?;
-        let result = session
-            .master
-            .lock()
-            .map_err(|_| "terminal master poisoned")?
-            .resize(cols, rows);
-        result
-    }
+    let sessions = state
+        .sessions
+        .lock()
+        .map_err(|_| "terminal state poisoned")?;
+    let session = sessions
+        .get(&tab_id)
+        .ok_or_else(|| "terminal session not found".to_string())?;
+    session
+        .master
+        .lock()
+        .map_err(|_| "terminal master poisoned")?
+        .resize(PtySize {
+            rows: rows.max(1),
+            cols: cols.max(1),
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command(rename_all = "camelCase")]
 pub fn terminal_close(state: State<'_, TerminalState>, tab_id: String) -> Result<(), String> {
-    #[cfg(not(unix))]
+    if let Some(session) = state
+        .sessions
+        .lock()
+        .map_err(|_| "terminal state poisoned")?
+        .remove(&tab_id)
     {
-        let _ = (state, tab_id);
-        return Err("embedded terminal is unavailable on this platform".into());
-    }
-    #[cfg(unix)]
-    {
-        if let Some(session) = state
-            .sessions
-            .lock()
-            .map_err(|_| "terminal state poisoned")?
-            .remove(&tab_id)
-        {
-            if let Ok(master) = session.master.lock() {
-                let foreground = unsafe { libc::tcgetpgrp(master.file.as_raw_fd()) };
-                if foreground > 0 {
-                    unsafe {
-                        libc::kill(-foreground, libc::SIGHUP);
-                    }
-                }
-            }
-            session
-                .child
-                .lock()
-                .map_err(|_| "terminal child poisoned")?
-                .kill();
+        if let Ok(mut killer) = session.killer.lock() {
+            let _ = killer.kill();
         }
-        Ok(())
     }
+    Ok(())
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::valid_ssh_alias;
 

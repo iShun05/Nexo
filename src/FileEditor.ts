@@ -3,6 +3,10 @@ import { openArtifactVersions } from "./ArtifactVersions.js";
 import { documentProblem, highlightSource } from "./EditorLanguage.js";
 
 type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
+const isMacOS = /Macintosh|Mac OS X/i.test(navigator.userAgent);
+const escapeHtml = (value: string) => value.replace(/[&<>"']/g, character => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+}[character]!));
 
 export function createFileEditor(invoke: Invoke, projectId: string, path: string, onClose: () => void, initialPage?: number, onRestore?: () => void, askSelection?: (selection: SelectionEdit, panel: HTMLElement) => void) {
   const panel = quickEditor(invoke, projectId, path, onClose, initialPage, askSelection);
@@ -39,7 +43,7 @@ export function createFileEditor(invoke: Invoke, projectId: string, path: string
   const location = document.createElement("div");
   location.className = "file-location";
   location.innerHTML = `<p class="file-path" aria-label="Ruta guardada"></p><div>
-    <button type="button" disabled>Copiar ruta</button><button type="button">Mostrar en Finder</button><button type="button">Versiones</button></div><p role="status"></p>`;
+    <button type="button" disabled>Copiar ruta</button><button type="button">Mostrar en carpeta</button><button type="button">Versiones</button></div><p role="status"></p>`;
   const pathLabel = location.querySelector(".file-path")!;
   const status = location.querySelector('[role="status"]')!;
   const [copy, reveal, versions] = location.querySelectorAll("button");
@@ -554,6 +558,16 @@ function createPdfEditor(invoke: Invoke, projectId: string, path: string, onClos
   const panel = document.createElement("aside");
   panel.className = "file-editor";
   panel.setAttribute("aria-label", "Editor PDF");
+  if (!isMacOS) {
+    panel.innerHTML = `<header><strong>${escapeHtml(path.split(/[\\/]/).pop() || path)}</strong><button type="button" aria-label="Cerrar editor PDF">×</button></header><p>La vista y edición avanzada de PDF está disponible en macOS.</p><button type="button" class="open-pdf">Abrir con aplicación</button><p role="status"></p>`;
+    panel.querySelector<HTMLButtonElement>("header button")!.onclick = onClose;
+    panel.querySelector<HTMLButtonElement>(".open-pdf")!.onclick = () => {
+      void invoke("project_artifact_open", { projectId, path }).catch(reason => {
+        panel.querySelector<HTMLElement>("[role=status]")!.textContent = String(reason);
+      });
+    };
+    return panel;
+  }
   panel.innerHTML = `<header><strong></strong><button type="button" aria-label="Cerrar editor PDF">×</button></header>
     <div class="document-controls">
       <button type="button" class="previous-page" disabled aria-label="Página anterior">‹</button>
@@ -561,7 +575,7 @@ function createPdfEditor(invoke: Invoke, projectId: string, path: string, onClos
       <button type="button" class="next-page" disabled aria-label="Página siguiente">›</button>
       <button type="button" class="rotate-pdf" disabled>Girar 90° y guardar</button>
       <button type="button" class="read-pdf" disabled aria-pressed="false">Texto / OCR</button>
-      <button type="button" class="open-pdf">Abrir en macOS</button>
+      <button type="button" class="open-pdf">Abrir con aplicación</button>
     </div>
     <details class="pdf-note"><summary>Añadir texto o nota a la página</summary><form><label class="field-label">Nota<textarea maxlength="1000" required></textarea></label><button type="submit">Guardar nota</button></form></details>\n    <p role="status">Abriendo PDF…</p><div class="document-preview"><div class="pdf-page-sheet"><img alt="Vista de la página PDF" hidden><input class="pdf-inline-entry" type="text" maxlength="180" aria-label="Texto en la posición seleccionada del PDF" hidden></div><pre class="pdf-page-text" hidden></pre></div>`;
   panel.querySelector("strong")!.textContent = path.split("/").pop() || path;
@@ -696,11 +710,21 @@ function createDocxEditor(invoke: Invoke, projectId: string, path: string, onClo
   const panel = document.createElement("aside");
   panel.className = "file-editor";
   panel.setAttribute("aria-label", "Editor Word");
+  if (!isMacOS) {
+    panel.innerHTML = `<header><strong>${escapeHtml(path.split(/[\\/]/).pop() || path)}</strong><button type="button" aria-label="Cerrar editor de Word">×</button></header><p>La vista y edición avanzada de Word está disponible en macOS.</p><button type="button" class="open-document">Abrir con aplicación</button><p role="status"></p>`;
+    panel.querySelector<HTMLButtonElement>("header button")!.onclick = onClose;
+    panel.querySelector<HTMLButtonElement>(".open-document")!.onclick = () => {
+      void invoke("project_artifact_open", { projectId, path }).catch(reason => {
+        panel.querySelector<HTMLElement>("[role=status]")!.textContent = String(reason);
+      });
+    };
+    return panel;
+  }
   panel.innerHTML = `<header><strong></strong><button type="button" aria-label="Cerrar editor Word">×</button></header>
     <form><label class="field-label">Buscar<input required></label>
     <label class="field-label">Texto nuevo<input></label>
     <button type="submit">Previsualizar reemplazo</button> <button type="submit" value="append" formnovalidate>Previsualizar adición</button></form><div class="word-proposal editor-review" hidden></div>
-    <div class="document-controls"><button type="button" class="word-direct" aria-pressed="false">Editar texto directamente</button><button type="button" class="layout-preview" aria-pressed="false">Vista maquetada</button><button type="button" class="open-document">Abrir en macOS</button></div>
+    <div class="document-controls"><button type="button" class="word-direct" aria-pressed="false">Editar texto directamente</button><button type="button" class="layout-preview" aria-pressed="false">Vista maquetada</button><button type="button" class="open-document">Abrir con aplicación</button></div>
     <p role="status"></p><div class="word-direct-sheet" hidden></div><pre class="document-preview" aria-label="Texto del documento"></pre><div class="document-preview docx-layout" hidden><img alt="Vista maquetada de la primera página de Word"></div>`;
   panel.querySelector("strong")!.textContent = path.split("/").pop() || path;
   panel.querySelector<HTMLButtonElement>("header button")!.onclick = onClose;

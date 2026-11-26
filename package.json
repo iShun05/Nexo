@@ -6,7 +6,8 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "desktop": "npm run build && cargo run --manifest-path src-tauri/Cargo.toml",
-    "bundle:mac": "npm run build && tauri build --bundles app --target aarch64-apple-darwin"
+    "bundle:mac": "npm run build && tauri build --bundles app --target aarch64-apple-darwin",
+    "bundle:windows": "npm run build && tauri build --bundles nsis"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.12.6",

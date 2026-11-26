@@ -84,11 +84,24 @@ el resultado se genera en `src-tauri/target/aarch64-apple-darwin/release/bundle/
 
 `src/` contiene la interfaz TypeScript y la terminal. `src-tauri/src/` contiene el registro de proveedores, adaptadores, equipo, almacenamiento y PTY. el frontend incorpora xterm.js con su licencia MIT en `vendor/LICENSE`.
 
+## compilación en Windows.
+
+Necesitas Node.js 22 o posterior, Rust estable con el destino `x86_64-pc-windows-msvc`, Microsoft C++ Build Tools y WebView2.
+
+```powershell
+npm ci
+npm run bundle:windows
+```
+
+El instalador NSIS se genera en `src-tauri/target/release/bundle/nsis/`. La terminal usa ConPTY con PowerShell (o `cmd.exe` si está configurado en `COMSPEC`); el selector de archivos, el portapapeles y las acciones para abrir o mostrar archivos usan las funciones de Windows. Dictado, automatización de clics y captura de pantalla son funciones de macOS. La lectura y edición avanzada de PDF también depende de frameworks de macOS; en Windows puedes abrir el documento con su aplicación asociada.
+
+El flujo **Windows build** compila el frontend, comprueba el backend para MSVC y publica el instalador como artefacto de CI.
+
 ## Dictado, comandos y editor lateral
 
 - Pulsa el micrófono junto a Enviar para dictar al borrador y vuelve a pulsarlo para terminar. macOS puede solicitar acceso al micrófono y al reconocimiento de voz en el primer uso. También puedes usar el atajo configurado en el sistema. **Escritorio y permisos** reúne los accesos a Dictado, Micrófono, Archivos y carpetas, Fotos y Acceso total al disco. macOS aplica los permisos desde Ajustes del Sistema.
 - Los bloques de código cerrados tienen **Copiar**. Los bloques de shell tienen **Ejecutar en Nexo** y se ejecutan en una pestaña PTY local nueva, desde la carpeta del proyecto activo.
-- En **Archivos**, pulsa el nombre del PDF o DOCX, o **Ver al lado**. El visor PDF permite cambiar de página y girar la página actual. Word muestra texto y permite ediciones puntuales. **Abrir en macOS** abre el documento en su aplicación asociada.
+- En **Archivos**, pulsa el nombre del PDF o DOCX, o **Ver al lado**. El visor PDF permite cambiar de página y girar la página actual. Word muestra texto y permite ediciones puntuales. **Abrir con aplicación** abre el documento en su aplicación asociada.
 - Escribe `/obsidian Carpeta/Nota.md` en la primera línea y el contenido debajo. Al enviar, selecciona la raíz de la bóveda. Nexo crea la nota sin sustituir archivos, verifica su contenido e intenta abrirla en Obsidian.
 - Con Codex, usa `/nombre-de-la-habilidad` seguido de la petición para invocar una habilidad que Codex CLI enumere como habilitada. Los MCP configurados en Codex se activan en **Conexiones del proyecto**.
 - También puedes indicar la ruta absoluta de la nota tras `/obsidian`. El destino debe estar dentro de una bóveda existente.
@@ -122,7 +135,7 @@ Cada conversación conserva su borrador y las referencias a los adjuntos pendien
 
 - **⌘K** abre la paleta con herramientas, archivos y habilidades de Codex. Pulsa el código en línea en un mensaje para copiarlo.
 - El visor PDF alterna imagen y **Texto / OCR**. Un enlace con el sufijo #page=2 abre la página indicada de un PDF del proyecto.
-- **Vista maquetada** muestra la primera página de Word. **Abrir en macOS** abre el documento completo.
+- **Vista maquetada** muestra la primera página de Word. **Abrir con aplicación** abre el documento completo.
 - En **Equipo automático → Ajustes**, asigna de dos a cuatro tareas a dos o más proveedores y activa **Ejecutar tareas independientes en paralelo**. Este modo usa lectura. Los parches siguen el flujo por etapas.
 - Cada proyecto recuerda el tema, la anchura del visor, el documento activo y la posición de la terminal.
 

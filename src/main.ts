@@ -36,6 +36,8 @@ import {
 import { controlPanel, proposedPatch, type ChangeView } from "./Changes.js";
 import { createTerminal, type LoginProvider } from "./Terminal.js";
 
+const isMacOS = /Macintosh|Mac OS X/i.test(navigator.userAgent);
+
 type Project = { id: string; name: string; path: string; autoApply?: boolean; iconData?: string; iconShape?: string; iconColor?: string };
 type Thread = {
   id: string;
@@ -1025,6 +1027,7 @@ function cancelDictation() {
 }
 
 function dictationButton() {
+  if (!isMacOS) return "";
   const phase = dictation?.phase;
   const label = phase === "requesting" ? "Cancelar dictado"
     : phase === "listening" ? "Detener dictado"
@@ -1715,7 +1718,7 @@ function openProjectMenu(p: Project, x: number, y: number) {
   const actions = [
     ["Cambiar icono", "image", () => editProjectIcon(p)],
     ["Conexiones del proyecto", "link", () => showProjectConnections(p)],
-    ["Mostrar carpeta en Finder", "folder", () => {
+    ["Mostrar carpeta del proyecto", "folder", () => {
       void invoke("project_reveal_root", { projectId: p.id }).catch(reason => announce(String(reason)));
     }],
   ] as const;
@@ -1915,7 +1918,7 @@ function openActionPalette() {
     { label: "Abrir archivos", run: () => document.querySelector<HTMLElement>('[data-action="artifacts"]')?.click() },
     { label: "Abrir terminal", run: () => document.querySelector<HTMLElement>('[data-action="terminal"]')?.click() },
     { label: "Centro de extensiones y conexiones", run: openCurrentConnections },
-    { label: "Escritorio y permisos", run: () => openDesktop() },
+    ...(isMacOS ? [{ label: "Escritorio y permisos", run: () => openDesktop() }] : []),
     { label: "Navegador de pruebas", run: openBrowserPanel },
   ];
   const draw = () => {
@@ -1971,7 +1974,7 @@ function workspaceTools() {
     ["control", "Cambios del proyecto", "history", "⌃J", true],
     ["dashboard", "Actividad y estado", "activity", "", true],
     ["browser", "Navegador de pruebas", "search", "", true],
-    ["desktop", "Escritorio y permisos", "desktop", "", true],
+    ["desktop", "Escritorio y permisos", "desktop", "", isMacOS],
   ];
   return `<details class="interface-popover toolbar-popover">
     <summary class="toolbar-item" aria-label="Herramientas">${icon("more", 17)}<span>Herramientas</span></summary>

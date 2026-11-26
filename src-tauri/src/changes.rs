@@ -225,15 +225,27 @@ pub async fn project_apply(
         let mut patch =
             extract_patch(&text).ok_or("la respuesta no contiene un único bloque diff válido.")?;
         if let Some(indices) = blocks {
-            if automatic { return Err("La selección por archivos requiere revisión manual.".into()); }
-            let starts: Vec<usize> = patch.match_indices("diff --git ")
+            if automatic {
+                return Err("La selección por archivos requiere revisión manual.".into());
+            }
+            let starts: Vec<usize> = patch
+                .match_indices("diff --git ")
                 .filter(|(index, _)| *index == 0 || patch.as_bytes()[index - 1] == b'\n')
-                .map(|(index, _)| index).collect();
+                .map(|(index, _)| index)
+                .collect();
             let selection: BTreeSet<usize> = indices.into_iter().collect();
-            if starts.first() != Some(&0) || selection.is_empty() || selection.iter().any(|index| *index >= starts.len()) {
+            if starts.first() != Some(&0)
+                || selection.is_empty()
+                || selection.iter().any(|index| *index >= starts.len())
+            {
                 return Err("La selección no corresponde a los bloques del parche.".into());
             }
-            patch = selection.into_iter().map(|index| &patch[starts[index]..starts.get(index + 1).copied().unwrap_or(patch.len())]).collect();
+            patch = selection
+                .into_iter()
+                .map(|index| {
+                    &patch[starts[index]..starts.get(index + 1).copied().unwrap_or(patch.len())]
+                })
+                .collect();
         }
         let files = patch_files(&root, &patch)?;
         if automatic && patch.lines().any(|line| line.starts_with("+++ /dev/null")) {
@@ -631,15 +643,28 @@ fn count_code_lines(old: &str, new: &str, counts: &mut LineStats) {
     let old: Vec<_> = old.lines().collect();
     let new: Vec<_> = new.lines().collect();
     let prefix = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
-    let suffix = old[prefix..].iter().rev().zip(new[prefix..].iter().rev())
-        .take_while(|(a, b)| a == b).count();
+    let suffix = old[prefix..]
+        .iter()
+        .rev()
+        .zip(new[prefix..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
     let old = &old[prefix..old.len() - suffix];
     let new = &new[prefix..new.len() - suffix];
-    if old.is_empty() { counts.added += new.len(); return; }
-    if new.is_empty() { counts.removed += old.len(); return; }
+    if old.is_empty() {
+        counts.added += new.len();
+        return;
+    }
+    if new.is_empty() {
+        counts.removed += old.len();
+        return;
+    }
     let width = new.len() + 1;
     let capacity = (old.len() + 1).saturating_mul(width);
-    if capacity > 1_000_000 { counts.incomplete = true; return; }
+    if capacity > 1_000_000 {
+        counts.incomplete = true;
+        return;
+    }
     let mut lcs = vec![0_u32; capacity];
     for i in (0..old.len()).rev() {
         for j in (0..new.len()).rev() {
@@ -661,11 +686,16 @@ fn count_code_lines(old: &str, new: &str, counts: &mut LineStats) {
         if i < old.len() && j < new.len() && old[i] == new[j] {
             flush(removed, added, counts);
             (removed, added) = (0, 0);
-            i += 1; j += 1;
-        } else if j == new.len() || i < old.len() && lcs[(i + 1) * width + j] >= lcs[i * width + j + 1] {
-            removed += 1; i += 1;
+            i += 1;
+            j += 1;
+        } else if j == new.len()
+            || i < old.len() && lcs[(i + 1) * width + j] >= lcs[i * width + j + 1]
+        {
+            removed += 1;
+            i += 1;
         } else {
-            added += 1; j += 1;
+            added += 1;
+            j += 1;
         }
     }
     flush(removed, added, counts);
@@ -675,7 +705,11 @@ fn count_code_lines(old: &str, new: &str, counts: &mut LineStats) {
 #[test]
 fn counts_distinct_code_changes() {
     let mut stats = LineStats::default();
-    count_code_lines("start\nold\nanchor\nremoved\nend", "start\nnew\nanchor\nend\nadded", &mut stats);
+    count_code_lines(
+        "start\nold\nanchor\nremoved\nend",
+        "start\nnew\nanchor\nend\nadded",
+        &mut stats,
+    );
     assert_eq!((stats.added, stats.modified, stats.removed), (1, 1, 1));
 }
 pub(crate) fn record_capture(
@@ -706,12 +740,42 @@ pub(crate) fn record_capture(
     for path in &files {
         let old = before.files.get(path);
         let new = after.files.get(path);
-        let extension = Path::new(path).extension().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase();
+        let extension = Path::new(path)
+            .extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
         if new.is_some() && crate::artifacts::recognized(Path::new(path)).is_some() {
             result.artifacts.push(path.clone());
         }
-        if matches!(extension.as_str(), "rs" | "ts" | "tsx" | "js" | "jsx" | "sql" | "py" | "swift" | "kt" | "java" | "html" | "css" | "go" | "rb" | "sh" | "c" | "cpp" | "h" | "json" | "toml" | "yaml" | "yml") {
-            match (old.map_or(Some(""), |file| file.text.as_deref()), new.map_or(Some(""), |file| file.text.as_deref())) {
+        if matches!(
+            extension.as_str(),
+            "rs" | "ts"
+                | "tsx"
+                | "js"
+                | "jsx"
+                | "sql"
+                | "py"
+                | "swift"
+                | "kt"
+                | "java"
+                | "html"
+                | "css"
+                | "go"
+                | "rb"
+                | "sh"
+                | "c"
+                | "cpp"
+                | "h"
+                | "json"
+                | "toml"
+                | "yaml"
+                | "yml"
+        ) {
+            match (
+                old.map_or(Some(""), |file| file.text.as_deref()),
+                new.map_or(Some(""), |file| file.text.as_deref()),
+            ) {
                 (Some(before), Some(after)) => count_code_lines(before, after, &mut result.lines),
                 _ => result.lines.incomplete = true,
             }
@@ -985,33 +1049,42 @@ fn validated_path(root: &Path, raw: &str, prefix: &str) -> Result<Option<String>
 }
 
 fn git(root: &Path) -> Command {
-    let executable = if cfg!(target_os = "macos") {
-        "/usr/bin/git"
-    } else {
-        "git"
-    };
+    #[cfg(target_os = "windows")]
+    let executable = crate::providers::find_binary("git")
+        .unwrap_or_else(|| PathBuf::from(r"C:\Program Files\Git\cmd\git.exe"));
+    #[cfg(target_os = "macos")]
+    let executable = "/usr/bin/git";
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let executable = "/usr/bin/git";
+
+    #[cfg(target_os = "windows")]
+    let null_device = "NUL";
+    #[cfg(not(target_os = "windows"))]
+    let null_device = "/dev/null";
+
+    #[cfg(target_os = "windows")]
+    let git_bin = executable.parent().map(Path::to_path_buf);
     let mut command = Command::new(executable);
     command
         .current_dir(root)
         .env_clear()
-        .env(
-            "PATH",
-            if cfg!(target_os = "macos") {
-                "/usr/bin:/bin"
-            } else {
-                "/usr/local/bin:/usr/bin:/bin"
-            },
-        )
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .args([
-            "-c",
-            "core.hooksPath=/dev/null",
-            "-c",
-            "core.fsmonitor=false",
-            "-c",
-            "core.quotePath=false",
-        ]);
+        .env("GIT_CONFIG_GLOBAL", null_device)
+        .arg("-c")
+        .arg(format!("core.hooksPath={null_device}"))
+        .args(["-c", "core.fsmonitor=false", "-c", "core.quotePath=false"]);
+    #[cfg(target_os = "windows")]
+    if let Some(system_root) = std::env::var_os("SystemRoot").map(PathBuf::from) {
+        let paths = git_bin.into_iter().chain([system_root.join("System32")]);
+        if let Ok(path) = std::env::join_paths(paths) {
+            command.env("PATH", path);
+        }
+        command.env("SystemRoot", system_root);
+    }
+    #[cfg(target_os = "macos")]
+    command.env("PATH", "/usr/bin:/bin");
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    command.env("PATH", "/usr/local/bin:/usr/bin:/bin");
     command
 }
 
