@@ -17,15 +17,15 @@
 }
 .terminal-panel button {
   border: 0;
-  color: #a7bdbb;
+  color: #f2f2f28a;
   background: transparent;
-  border-radius: 5px;
+  border-radius: 7px;
   cursor: pointer;
 }
 .terminal-panel button:hover,
 .terminal-panel button:focus-visible {
-  color: #e0f4ee;
-  background: #3a4d54;
+  color: #f2f2f2;
+  background: #f2f2f20f;
 }
 .terminal-tabs {
   display: flex;
@@ -39,8 +39,8 @@
   font-size: 11px;
 }
 .terminal-tab[aria-selected="true"] {
-  color: #9be2d1;
-  background: #334740;
+  color: #f2f2f2;
+  background: #f2f2f21a;
 }
 .terminal-control {
   width: 25px;
@@ -56,7 +56,7 @@
   min-width: 0;
   flex: 1;
   text-align: right;
-  color: #9ab1b1;
+  color: #f2f2f28a;
   padding: 0 8px;
   font:
     11px Menlo,
@@ -80,24 +80,25 @@
   padding: 6px;
 }
 
-.terminal-panel { border-color: #303238; background: #101113; }
-.terminal-toolbar { background: #191b1f; border-color: #303238; }
+/* La terminal usa la misma superficie negra que iNexoTTY, también con tema claro. */
+.terminal-panel { border-color: #f2f2f214; background: #000; }
+.terminal-toolbar { background: #0c0c0c; border-color: #f2f2f214; }
 .terminal-control { display: grid; place-items: center; }
 .code-block figcaption { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .code-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .code-actions button { font: inherit; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 5px; padding: 3px 7px; cursor: pointer; }
 
-.terminal-panel { position: relative; display: flex; flex-direction: column; height: var(--terminal-size, 255px); min-height: 0; box-shadow: 0 8px 24px #0003; }
+.terminal-panel { position: relative; display: flex; flex-direction: column; height: var(--terminal-size, 255px); min-height: 0; box-shadow: none; }
 .terminal-panel[data-layout="top"] { margin: 10px clamp(12px, 3vw, 44px) 0; flex: none; }
 .terminal-panel[data-layout="left"], .terminal-panel[data-layout="right"] { height: auto; width: var(--terminal-size, 350px); flex: none; margin: 9px; }
 .terminal-panel.terminal-expanded { position: absolute; z-index: 50; inset: 12px; width: auto; height: auto; margin: 0; }
 .terminal-expanded .terminal-grip { display: none; }
 .terminal-toolbar { flex: none; min-height: 38px; padding-inline: 9px; }
 .terminal-body { height: auto; flex: 1; min-height: 0; }
-.terminal-emblem { flex: none; color: #a6dfd0; margin: 0 4px; }
-.terminal-dock { font: inherit; font-size: 11px; color: #d8e0e1; background: #25282e; border: 1px solid #464c55; border-radius: 5px; max-width: 90px; }
+.terminal-emblem { flex: none; color: #9ee6c8; margin: 0 4px; }
+.terminal-dock { font: inherit; font-size: 11px; color: #f2f2f2bd; background: #f2f2f20d; border: 1px solid #f2f2f214; border-radius: 5px; max-width: 90px; }
 .terminal-grip { position: absolute; z-index: 2; top: 0; left: 12px; right: 12px; height: 6px; cursor: ns-resize; touch-action: none; }
-.terminal-grip:hover, .terminal-grip:focus-visible { background: #80bfaf; outline: none; }
+.terminal-grip:hover, .terminal-grip:focus-visible { background: #9ee6c8; outline: none; }
 .terminal-panel[data-layout="top"] .terminal-grip { top: auto; bottom: 0; }
 .terminal-panel[data-layout="right"] .terminal-grip, .terminal-panel[data-layout="left"] .terminal-grip { top: 10px; bottom: 10px; height: auto; width: 6px; cursor: ew-resize; }
 .terminal-panel[data-layout="right"] .terminal-grip { left: 0; right: auto; }

@@ -47,10 +47,10 @@ const fontFamily = "\"MesloLGS NF\", \"JetBrainsMono Nerd Font\", Menlo, monospa
 const fontSize = 13;
 const lineHeight = 1.18;
 const colors = {
-  background: "#101113",
-  foreground: "#dce7e5",
-  selectionBackground: "#37655f",
-  cursor: "#7bd5bf",
+  background: "#000000",
+  foreground: "#e6e6e6",
+  selectionBackground: "#264f78",
+  cursor: "#9ee6c8",
   black: "#34434a",
   red: "#f29194",
   green: "#9dcf89",
@@ -58,7 +58,7 @@ const colors = {
   blue: "#92bced",
   magenta: "#ceb0e8",
   cyan: "#83cfc5",
-  white: "#dce7e5",
+  white: "#e6e6e6",
 };
 const modulePath = "../vendor/xterm.mjs";
 type TerminalModule = {

@@ -1,5 +1,18 @@
 # Historial de Nexo
 
+## 0.7.18 — 2026-11-30
+
+**Cambiado**
+
+- **Diseño iNexo.** El área de trabajo es una superficie redondeada sobre un marco continuo; la barra lateral y los detalles pierden sus bordes y los controles se distinguen por relleno. Solo menús y diálogos tienen sombra.
+- **Color.** El tema oscuro usa negro y el verde del logo. Cada tema define fondo y acento, y el resto de colores se deriva de ellos.
+- **Terminal.** Usa el mismo negro, texto y cursor que iNexoTTY, también con el tema claro.
+- **Movimiento.** El resaltado se retira en 100 ms; se desactiva si el sistema pide reducir el movimiento.
+
+**Archivos y pruebas**
+
+- `src/design.css`, `src/terminal.css`, `src/Terminal.ts`. macOS Apple Silicon. Interfaz revisada en navegador con datos de ejemplo: temas oscuro, claro y Océano, ventana estrecha, ajustes, menú y panel de terminal.
+
 ## 0.7.17 — 2026-11-30
 
 **Corregido**
