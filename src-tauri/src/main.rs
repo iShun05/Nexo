@@ -116,6 +116,7 @@ fn main() {
             artifacts::project_artifact_reveal,
             artifacts::project_artifact_location,
             artifacts::project_reveal_root,
+            artifacts::project_open_terminal,
             changes::project_set_auto,
             changes::project_apply,
             changes::project_undo,

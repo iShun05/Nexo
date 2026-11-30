@@ -2,7 +2,7 @@
   "name": "nexo-workspace",
   "private": true,
   "license": "MIT",
-  "version": "0.7.20",
+  "version": "0.7.21",
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",

@@ -3,7 +3,7 @@
 <p align="center">Proyectos, agentes de IA y terminal en una sola app para macOS.</p>
 <p align="center">**iNexo** · [iNexoTTY](https://github.com/iShun05/iNexoTTY) · [iRelevo](https://github.com/iShun05/iRelevo)</p>
 <p align="center"><img src="docs/captura.png" width="900" alt="iNexo con datos de ejemplo"></p>
-**Versión actual:** 0.7.20 · macOS · Apple Silicon
+**Versión actual:** 0.7.21 · macOS · Apple Silicon
 
 iNexo reúne proyectos, chats, equipos de agentes y terminales. Funciona con las CLI de IA que ya tengas instaladas y con tus propias cuentas.
 
@@ -17,7 +17,8 @@ iNexo reúne proyectos, chats, equipos de agentes y terminales. Funciona con las
 
 | Versión | Plataforma | Cambios |
 | --- | --- | --- |
-| [0.7.20](https://github.com/iShun05/Nexo/releases/tag/v0.7.20) **(actual)** | macOS · Apple Silicon | Código abierto (MIT) e imágenes. |
+| [0.7.21](https://github.com/iShun05/Nexo/releases/tag/v0.7.21) **(actual)** | macOS · Apple Silicon | Abrir un proyecto en iNexoTTY. |
+| [0.7.20](https://github.com/iShun05/Nexo/releases/tag/v0.7.20) | macOS · Apple Silicon | Código abierto (MIT) e imágenes. |
 | [0.7.19](https://github.com/iShun05/Nexo/releases/tag/v0.7.19) | macOS · Apple Silicon | Logo nuevo en matriz de puntos. |
 | [0.7.18](https://github.com/iShun05/Nexo/releases/tag/v0.7.18) | macOS · Apple Silicon | Diseño iNexo: superficie flotante, plano, negro y un solo acento. |
 | [0.7.17](https://github.com/iShun05/Nexo/releases/tag/v0.7.17) | macOS · Apple Silicon | El nombre se escribe iNexo. |

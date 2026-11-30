@@ -724,6 +724,43 @@ pub fn project_artifact_location(
         .map_err(|_| "La ruta del archivo necesita texto Unicode.".into())
 }
 
+/// Deja a iNexoTTY la carpeta que debe abrir. El archivo solo contiene la ruta.
+fn write_open_request(support: &Path, root: &Path) -> Result<PathBuf, String> {
+    let text = root.to_str().filter(|t| !t.chars().any(char::is_control));
+    let text = text.ok_or("la ruta del proyecto no se puede pasar a la terminal.")?;
+    std::fs::create_dir_all(support).map_err(|error| error.to_string())?;
+    let file = support.join("open-request");
+    let temporary = support.join(format!("open-request.{}.tmp", std::process::id()));
+    std::fs::write(&temporary, text).map_err(|error| error.to_string())?;
+    std::fs::rename(&temporary, &file).map_err(|error| error.to_string())?;
+    Ok(file)
+}
+
+#[tauri::command]
+pub fn project_open_terminal(app: AppHandle, project_id: String) -> Result<(), String> {
+    let (root, _) = app.state::<Storage>().project_policy(&project_id)?;
+    #[cfg(target_os = "macos")]
+    {
+        let home = std::env::var_os("HOME").ok_or("no se encontró la carpeta personal.")?;
+        let support = PathBuf::from(home).join("Library/Application Support/iNexoTTY");
+        let file = write_open_request(&support, &root)?;
+        let opened = std::process::Command::new("/usr/bin/open")
+            .args(["-b", "app.inexo.tty"])
+            .status()
+            .is_ok_and(|status| status.success());
+        if !opened {
+            let _ = std::fs::remove_file(file);
+            return Err("No se pudo abrir iNexoTTY. Comprueba que está instalada.".into());
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (root, write_open_request);
+        Err("Abrir en iNexoTTY requiere macOS.".into())
+    }
+}
+
 #[tauri::command]
 pub fn project_reveal_root(app: AppHandle, project_id: String) -> Result<(), String> {
     let (root, _) = app.state::<Storage>().project_policy(&project_id)?;
@@ -737,5 +774,19 @@ pub fn project_reveal_root(app: AppHandle, project_id: String) -> Result<(), Str
     {
         let _ = root;
         Err("Abrir en Finder requiere macOS.".into())
+    }
+}
+
+#[cfg(test)]
+mod open_terminal_tests {
+    use super::*;
+
+    #[test]
+    fn la_peticion_solo_lleva_la_ruta() {
+        let dir = std::env::temp_dir().join(format!("inexo-open-{}", std::process::id()));
+        let file = write_open_request(&dir, Path::new("/tmp/mi proyecto")).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "/tmp/mi proyecto");
+        assert!(write_open_request(&dir, Path::new("/tmp/a\nb")).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

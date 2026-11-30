@@ -1,5 +1,15 @@
 # Historial de Nexo
 
+## 0.7.21 — 2026-11-30
+
+**Añadido**
+
+- **Abrir en iNexoTTY** en las opciones de cada proyecto: abre la terminal con una pestaña en su carpeta (necesita iNexoTTY v0.12).
+
+**Archivos y pruebas**
+
+- `src-tauri/src/{artifacts,main}.rs`, `src/main.ts`. macOS Apple Silicon. 37 pruebas Rust (1 omitida). Sin probar a mano con las dos apps.
+
 ## 0.7.20 — 2026-11-30
 
 **Añadido**
