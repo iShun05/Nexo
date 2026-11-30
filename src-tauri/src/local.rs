@@ -59,7 +59,7 @@ fn status_with_cancel(custom: Option<&str>, cancel: &AtomicBool) -> Value {
         } else if installed {
             "abre Ollama o ejecuta ollama serve en tu terminal."
         } else {
-            "instala Ollama y descarga un modelo. Nexo detectará los modelos locales."
+            "instala Ollama y descarga un modelo. inexo detectará los modelos locales."
         };
         return json!({"installed":installed,"authenticated":false,"error":error,"hint":hint});
     }
@@ -328,9 +328,9 @@ fn chat_ollama(turn: &Turn<'_>, model: &str, mut messages: Vec<Value>) -> Result
                 let end = [" y edita ", " y crea ", " y guarda "].iter()
                     .filter_map(|separator| first_line.find(separator)).min().unwrap_or(first_line.len());
                 let query = first_line[..end].trim().chars().take(160).collect::<String>();
-                turn.progress("local-web-fallback", "búsqueda web desde Nexo", "running", "tool");
+                turn.progress("local-web-fallback", "búsqueda web desde inexo", "running", "tool");
                 let results = web_call("buscar_web", &json!({"consulta":query}), &turn.cancel);
-                turn.progress("local-web-fallback", "búsqueda web desde Nexo", if results.is_ok() { "done" } else { "error" }, "tool");
+                turn.progress("local-web-fallback", "búsqueda web desde inexo", if results.is_ok() { "done" } else { "error" }, "tool");
                 let results = results?;
                 used_web = true;
                 if !file_write {

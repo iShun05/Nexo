@@ -14,7 +14,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const LOGIN_HINT: &str = "abre una terminal, ejecuta agy y completa el inicio de sesión de Google. después, actualiza la conexión en Nexo.";
+const LOGIN_HINT: &str = "abre una terminal, ejecuta agy y completa el inicio de sesión de Google. después, actualiza la conexión en inexo.";
 const POLL: Duration = Duration::from_millis(100);
 const RPC_TIMEOUT: Duration = Duration::from_secs(12);
 
@@ -387,7 +387,7 @@ impl Agent {
     fn initialize(&mut self, cancel: Option<&AtomicBool>) -> Result<Value, String> {
         let response = self.call("initialize", json!({
             "protocolVersion":1,
-            "clientInfo":{"name":"nexo", "title":"Nexo", "version":env!("CARGO_PKG_VERSION")},
+            "clientInfo":{"name":"nexo", "title":"inexo", "version":env!("CARGO_PKG_VERSION")},
             "clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},
         }), cancel)?;
         if response["protocolVersion"].as_u64() != Some(1) {

@@ -57,8 +57,6 @@
 .brand { gap: 10px; padding: 2px 9px 21px; }
 .brand strong { font: 700 20px/1.1 -apple-system, BlinkMacSystemFont, sans-serif; letter-spacing: -0.55px; }
 :root[data-theme] .brand strong { color: var(--ink); }
-:root[data-theme] .brand-mark i { background: var(--accent); }
-.brand-mark i:nth-child(2), .brand-mark i:nth-child(3) { opacity: .55; }
 :root[data-theme] .search {
   height: 37px;
   padding: 0 9px;

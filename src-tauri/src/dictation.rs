@@ -82,7 +82,7 @@ pub fn start_dictation(window: WebviewWindow, session: u32) -> Result<(), String
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (window, session);
-        Err("El dictado de Nexo está disponible en macOS.".into())
+        Err("El dictado de inexo está disponible en macOS.".into())
     }
 }
 

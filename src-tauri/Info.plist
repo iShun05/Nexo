@@ -3,8 +3,8 @@
 <plist version="1.0">
 <dict>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Nexo usa el micrófono para escribir en tu borrador lo que dictes.</string>
+    <string>inexo usa el micrófono para escribir en tu borrador lo que dictes.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
-    <string>Nexo convierte tu voz en texto. Si el reconocimiento local no está disponible, macOS puede procesar el audio en los servidores de Apple.</string>
+    <string>inexo convierte tu voz en texto. Si el reconocimiento local no está disponible, macOS puede procesar el audio en los servidores de Apple.</string>
 </dict>
 </plist>

@@ -828,7 +828,7 @@ impl AppServer {
             next_id: 1,
         };
         server.call_with_cancel("initialize", json!({
-            "clientInfo": {"name": "nexo", "title": "Nexo", "version": env!("CARGO_PKG_VERSION")}
+            "clientInfo": {"name": "nexo", "title": "inexo", "version": env!("CARGO_PKG_VERSION")}
         }), cancel)?;
         server.write(json!({"method": "initialized"}))?;
         Ok(Some(server))

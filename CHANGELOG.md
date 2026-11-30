@@ -1,5 +1,20 @@
 # Historial de Nexo
 
+## 0.7.16 — 2026-11-30
+
+**Cambiado**
+
+- **Nombre.** La app pasa a llamarse **inexo** (antes Nexo) en la ventana, los avisos y el paquete. Se conservan el identificador, los ajustes y la carpeta Documentos/Nexo.
+- **Logo.** La barra lateral muestra el logo de la app en lugar de los cuatro cuadros.
+
+**Añadido**
+
+- Versión visible y enlace a Instagram al final de Ajustes.
+
+**Archivos y pruebas**
+
+- `src/`, `src-tauri/`, README. macOS Apple Silicon.
+
 ## 0.7.15 — 2026-11-26
 
 **Corregido**

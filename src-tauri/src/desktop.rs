@@ -91,7 +91,7 @@ mod mac {
         use std::{fs, io::Read, os::unix::fs::DirBuilderExt};
 
         if !status().screen_recording {
-            return Err("activa Grabación de pantalla para Nexo en Ajustes del Sistema.".into());
+            return Err("activa Grabación de pantalla para inexo en Ajustes del Sistema.".into());
         }
         let bounds = unsafe { CGDisplayBounds(CGMainDisplayID()) };
         if bounds.size.width <= 0.0 || bounds.size.height <= 0.0 {
@@ -181,7 +181,7 @@ mod mac {
             }
             DesktopAction::Click { x, y } => {
                 if !status().input_control {
-                    return Err("habilita accesibilidad para Nexo antes de hacer clic.".into());
+                    return Err("habilita accesibilidad para inexo antes de hacer clic.".into());
                 }
                 if !x.is_finite() || !y.is_finite() || x.abs() > 100_000.0 || y.abs() > 100_000.0 {
                     return Err("coordenadas inválidas.".into());
@@ -207,7 +207,7 @@ mod mac {
             }
             DesktopAction::TypeText { text } => {
                 if !status().input_control {
-                    return Err("habilita accesibilidad para Nexo antes de escribir.".into());
+                    return Err("habilita accesibilidad para inexo antes de escribir.".into());
                 }
                 let utf16: Vec<u16> = text.encode_utf16().collect();
                 if utf16.is_empty() || utf16.len() > 4096 {

@@ -139,7 +139,7 @@ static NexoDictationSession *activeSession API_AVAILABLE(macos(10.15));
     NSBundle *bundle = NSBundle.mainBundle;
     if (![bundle objectForInfoDictionaryKey:@"NSMicrophoneUsageDescription"] ||
         ![bundle objectForInfoDictionaryKey:@"NSSpeechRecognitionUsageDescription"]) {
-        [self finish:NexoDictationError text:@"Abre Nexo.app para activar el dictado y solicitar los permisos de macOS."];
+        [self finish:NexoDictationError text:@"Abre inexo.app para activar el dictado y solicitar los permisos de macOS."];
         return;
     }
     __weak NexoDictationSession *weakSession = self;
@@ -148,7 +148,7 @@ static NexoDictationSession *activeSession API_AVAILABLE(macos(10.15));
             NexoDictationSession *session = weakSession;
             if (!session || activeSession != session) return;
             if (status != SFSpeechRecognizerAuthorizationStatusAuthorized) {
-                [session finish:NexoDictationError text:@"Permite a Nexo usar el reconocimiento de voz en Ajustes del Sistema → Privacidad y seguridad."];
+                [session finish:NexoDictationError text:@"Permite a inexo usar el reconocimiento de voz en Ajustes del Sistema → Privacidad y seguridad."];
                 return;
             }
             [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL granted) {
@@ -158,7 +158,7 @@ static NexoDictationSession *activeSession API_AVAILABLE(macos(10.15));
                     if (granted) {
                         [authorizedSession listen];
                     } else {
-                        [authorizedSession finish:NexoDictationError text:@"Permite a Nexo usar el micrófono en Ajustes del Sistema → Privacidad y seguridad."];
+                        [authorizedSession finish:NexoDictationError text:@"Permite a inexo usar el micrófono en Ajustes del Sistema → Privacidad y seguridad."];
                     }
                 });
             }];

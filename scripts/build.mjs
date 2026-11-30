@@ -12,6 +12,7 @@ for (const file of readdirSync("src").filter((name) => name.endsWith(".css"))) {
   mkdirSync("dist/src", { recursive: true });
   cpSync(join("src", file), join("dist/src", file));
 }
+cpSync("src/logo.png", "dist/src/logo.png");
 const compiler = spawnSync("tsc", [], {
   stdio: "inherit",
   shell: process.platform === "win32",

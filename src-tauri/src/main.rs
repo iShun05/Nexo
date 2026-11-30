@@ -19,6 +19,16 @@ mod terminal;
 use tauri::Manager;
 
 #[tauri::command]
+fn open_instagram() -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    std::process::Command::new("/usr/bin/open")
+        .arg("https://www.instagram.com/_shun._05/")
+        .spawn()
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
 fn set_appearance(window: tauri::WebviewWindow, dark: Option<bool>) -> Result<(), String> {
     let theme = dark.map(|dark| {
         if dark {
@@ -89,6 +99,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            open_instagram,
             set_appearance,
             changes::project_changes,
             artifacts::project_artifacts,
@@ -154,7 +165,7 @@ fn main() {
             terminal::terminal_close,
         ])
         .build(tauri::generate_context!())
-        .expect("no se pudo iniciar Nexo")
+        .expect("no se pudo iniciar inexo")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {
                 app.state::<terminal::TerminalState>().shutdown();

@@ -46,19 +46,8 @@ textarea:focus-visible {
   padding: 0 7px 29px;
 }
 .brand-mark {
-  display: grid;
-  grid-template-columns: repeat(2, 8px);
-  gap: 3px;
-  transform: rotate(-8deg);
-}
-.brand-mark i {
-  height: 8px;
-  background: #536e57;
-  border-radius: 2px;
-}
-.brand-mark i:nth-child(2),
-.brand-mark i:nth-child(3) {
-  background: #a0b69c;
+  width: 30px;
+  height: 30px;
 }
 .brand strong {
   font-size: 21px;
