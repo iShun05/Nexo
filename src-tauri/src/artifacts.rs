@@ -253,7 +253,7 @@ pub async fn project_artifact_versions(
         let (root, _) = app.state::<Storage>().project_policy(&project_id)?;
         let (target, text) = resolve(&root, &path)?;
         if !text && !["pdf", "docx"].iter().any(|ext| target.extension().and_then(|value| value.to_str()).is_some_and(|value| value.eq_ignore_ascii_case(ext))) {
-            return Err("Este formato no admite versiones en inexo.".into());
+            return Err("Este formato no admite versiones en iNexo.".into());
         }
         let directory = app.path().app_data_dir().map_err(|error| error.to_string())?.join("artifact-versions")
             .join(crate::changes::sha256(format!("{project_id}\0{path}").as_bytes()));

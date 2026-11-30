@@ -12,7 +12,7 @@ export function openProjectConnections(invoke: Invoke, projectId: string,
     <div class="project-mcp-list"></div><p class="project-mcp-feedback" role="status">cargando servidores…</p>
     <details><summary>Añadir servidor MCP HTTPS a Codex</summary><p>Se registra en la configuración local de Codex. Después puedes activarlo para este proyecto.</p>
     <form class="extension-add"><label class="field-label">Nombre<input required maxlength="80"></label><label class="field-label">URL HTTPS<input type="url" required placeholder="https://servidor.example/mcp"></label><button type="submit" class="connect-button">Registrar servidor</button></form></details>
-    <h3>equipo remoto por SSH.</h3><p>abre una pestaña de terminal hacia un equipo accesible por SSH. las conversaciones de inexo se siguen ejecutando en el Mac.</p>
+    <h3>equipo remoto por SSH.</h3><p>abre una pestaña de terminal hacia un equipo accesible por SSH. las conversaciones de iNexo se siguen ejecutando en el Mac.</p>
     <form class="project-remote-form"><label class="field-label">Alias o nombre de equipo<input required maxlength="100" placeholder="mi-pc-windows" autocomplete="off"></label>
     <button class="connect-button" type="submit">Abrir terminal remota</button></form>
   </section>`;
@@ -20,7 +20,7 @@ export function openProjectConnections(invoke: Invoke, projectId: string,
     codex: "Codex · Catálogo local de habilidades y MCP configurados para el proyecto.",
     claude: "Claude Code · Sus herramientas, extensiones y MCP dependen del perfil de Claude.",
     antigravity: "Antigravity · Las herramientas las anuncia la sesión del proveedor.",
-    ollama: "Ollama · Modelos locales y herramientas de proyecto de inexo.",
+    ollama: "Ollama · Modelos locales y herramientas de proyecto de iNexo.",
     team: "Equipo · Las capacidades dependen de los proveedores que participan.",
   };
   backdrop.querySelector(".extension-provider")!.textContent = providerHint[provider] || "Servidor compatible con OpenAI.";

@@ -165,7 +165,7 @@ fn main() {
             terminal::terminal_close,
         ])
         .build(tauri::generate_context!())
-        .expect("no se pudo iniciar inexo")
+        .expect("no se pudo iniciar iNexo")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {
                 app.state::<terminal::TerminalState>().shutdown();

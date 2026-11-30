@@ -1,5 +1,15 @@
 # Historial de Nexo
 
+## 0.7.17 — 2026-11-30
+
+**Corregido**
+
+- **Nombre.** La app se escribe **iNexo** en la ventana, los avisos y el paquete; en 0.7.16 aparecía en minúsculas.
+
+**Archivos y pruebas**
+
+- `src/`, `src-tauri/`, README. macOS Apple Silicon.
+
 ## 0.7.16 — 2026-11-30
 
 **Cambiado**

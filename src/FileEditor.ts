@@ -427,7 +427,7 @@ function quickEditor(invoke: Invoke, projectId: string, path: string, onClose: (
   panel.querySelector<HTMLButtonElement>('[data-editor-tool="check"]')!.onclick = () => {
     if (editor.disabled) return;
     if (!/\.(json|md|csv|tsv)$/i.test(path)) {
-      status.textContent = "inexo todavía no tiene una comprobación de sintaxis para este formato.";
+      status.textContent = "iNexo todavía no tiene una comprobación de sintaxis para este formato.";
       return;
     }
     const issue = documentProblem(editor.value, path);

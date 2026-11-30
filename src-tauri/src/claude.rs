@@ -15,7 +15,7 @@ use std::{
 };
 
 const LOGIN_HINT: &str =
-    "conecta tu cuenta de Claude para que inexo pueda usar la sesión de Claude Code.";
+    "conecta tu cuenta de Claude para que iNexo pueda usar la sesión de Claude Code.";
 
 pub(crate) fn status() -> Value {
     let Some(binary) = find_binary("claude") else {
@@ -251,7 +251,7 @@ const BLOCK_TURNS: &str = "se detuvo Claude al alcanzar el límite de pasos de e
 const BLOCK_TOOL_REPEAT: &str = "se detuvo Claude porque repitió la misma operación varias veces.";
 const AGENT_IDLE_TIMEOUT: Duration = Duration::from_secs(180);
 const AGENT_TURN_TIMEOUT: Duration = Duration::from_secs(15 * 60);
-const NO_TOOLS_PROMPT: &str = "Eres el asistente de texto de inexo. Responde directamente en el idioma del usuario. No tienes herramientas disponibles. No escribas llamadas simuladas, etiquetas de invocación, planes internos ni mensajes que afirmen haber ejecutado acciones. Si una solicitud requiere acceso al equipo, explica brevemente esa limitación y ofrece una instrucción o un parche de texto cuando proceda. Termina después de la respuesta.";
+const NO_TOOLS_PROMPT: &str = "Eres el asistente de texto de iNexo. Responde directamente en el idioma del usuario. No tienes herramientas disponibles. No escribas llamadas simuladas, etiquetas de invocación, planes internos ni mensajes que afirmen haber ejecutado acciones. Si una solicitud requiere acceso al equipo, explica brevemente esa limitación y ofrece una instrucción o un parche de texto cuando proceda. Termina después de la respuesta.";
 
 type RunningChild = Arc<Mutex<Option<Child>>>;
 
@@ -281,7 +281,7 @@ impl ManagedChild {
             .lock()
             .map_err(|_| "no se pudo preparar el proceso de Claude.")?;
         if processes.closed {
-            return Err("inexo se está cerrando.".into());
+            return Err("iNexo se está cerrando.".into());
         }
         let mut child = command
             .stdin(Stdio::piped())
@@ -458,7 +458,7 @@ pub(crate) fn run(turn: &Turn<'_>) -> Result<(), String> {
         command.args([
             "--max-turns", "18", "--permission-mode", "bypassPermissions", "--tools", "default",
             "--append-system-prompt",
-            "Trabajas en inexo. Usa tus herramientas nativas para la petición actual. El historial se incluye solo como contexto. Antes de responder, verifica el resultado de las acciones que afirmes haber completado.",
+            "Trabajas en iNexo. Usa tus herramientas nativas para la petición actual. El historial se incluye solo como contexto. Antes de responder, verifica el resultado de las acciones que afirmes haber completado.",
         ]);
     } else {
         command.args([

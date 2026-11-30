@@ -152,7 +152,7 @@ export function continuationSummary(id: string): string | undefined {
   const completed = run.steps.filter(item => item.status === "done" &&
     ["tool", "stage", "agent"].includes(item.category));
   const last = completed.slice(-8).map(item => "- " + item.label);
-  return last.length ? "Últimos pasos completados que inexo registró:\n" + last.join("\n") :
+  return last.length ? "Últimos pasos completados que iNexo registró:\n" + last.join("\n") :
     "No hay un paso de trabajo confirmado en el registro.";
 }
 

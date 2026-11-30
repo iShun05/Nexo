@@ -66,7 +66,7 @@ export function renderMessageMarkup(value: string, escape: Escape, quizKey?: str
         continue;
       }
       const executable = complete && /^(sh|bash|zsh|shell)$/i.test(fence[2]) && code.join("").trim();
-      const actions = complete ? `<span class="code-actions"><button type="button" data-action="copy-code">Copiar</button>${executable ? '<button type="button" data-action="run-code">Ejecutar en inexo</button>' : ""}</span>` : "";
+      const actions = complete ? `<span class="code-actions"><button type="button" data-action="copy-code">Copiar</button>${executable ? '<button type="button" data-action="run-code">Ejecutar en iNexo</button>' : ""}</span>` : "";
       blocks.push(`<figure class="code-block"><figcaption>${escape(fence[2] || "Código")}${actions}</figcaption><pre tabindex="0"><code>${escape(code.join("\n"))}</code></pre></figure>`);
     } else if (title) {
       flush();

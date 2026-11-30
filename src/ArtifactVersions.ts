@@ -49,7 +49,7 @@ export function openArtifactVersions(invoke: Invoke, projectId: string, path: st
     if (!confirming) {
       confirming = true;
       restore.textContent = "Confirmar restauración";
-      status.textContent = "Se reemplazará el archivo en disco. inexo guardará su estado actual como otra versión.";
+      status.textContent = "Se reemplazará el archivo en disco. iNexo guardará su estado actual como otra versión.";
       return;
     }
     void update("restore", selected.id, selected.fingerprint);
