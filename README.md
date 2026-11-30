@@ -1,4 +1,4 @@
-# iNexo 0.7.18.
+# iNexo 0.7.19.
 
 iNexo reúne proyectos, chats, equipos de agentes y terminales. este paquete contiene el código fuente. el apartado de compilación indica cómo generar iNexo.app para Apple Silicon.
 
@@ -12,7 +12,8 @@ iNexo reúne proyectos, chats, equipos de agentes y terminales. este paquete con
 
 | Versión | Plataforma | Cambios |
 | --- | --- | --- |
-| [0.7.18](https://github.com/iShun05/Nexo/releases/tag/v0.7.18) **(actual)** | macOS · Apple Silicon | Diseño iNexo: superficie flotante, plano, negro y un solo acento. |
+| [0.7.19](https://github.com/iShun05/Nexo/releases/tag/v0.7.19) **(actual)** | macOS · Apple Silicon | Logo nuevo en matriz de puntos. |
+| [0.7.18](https://github.com/iShun05/Nexo/releases/tag/v0.7.18) | macOS · Apple Silicon | Diseño iNexo: superficie flotante, plano, negro y un solo acento. |
 | [0.7.17](https://github.com/iShun05/Nexo/releases/tag/v0.7.17) | macOS · Apple Silicon | El nombre se escribe iNexo. |
 | [0.7.16](https://github.com/iShun05/Nexo/releases/tag/v0.7.16) | macOS · Apple Silicon | Nuevo nombre inexo, logo en la barra lateral, versión y contacto. |
 | [0.7.15](https://github.com/iShun05/Nexo/releases/tag/v0.7.15) | macOS · Apple Silicon | Chat durante la generación, cancelación, dictado y acciones confirmadas con Ollama. |

@@ -1,5 +1,15 @@
 # Historial de Nexo
 
+## 0.7.19 — 2026-11-30
+
+**Cambiado**
+
+- **Logo nuevo.** Familia «Pliegue» en matriz de puntos, en el icono de la app y en la barra lateral.
+
+**Archivos y pruebas**
+
+- `src-tauri/icons/`, `src/logo.png`, `assets/logo.svg`. macOS Apple Silicon. La descarga va firmada ad hoc y sin datos personales.
+
 ## 0.7.18 — 2026-11-30
 
 **Cambiado**
