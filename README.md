@@ -1,18 +1,24 @@
-# iNexo 0.7.19.
+<p align="center"><img src="assets/logo.svg" width="128" alt="Logo de iNexo"></p>
+<h1 align="center">iNexo</h1>
+<p align="center">Proyectos, agentes de IA y terminal en una sola app para macOS.</p>
+<p align="center">**iNexo** · [iNexoTTY](https://github.com/iShun05/iNexoTTY) · [iRelevo](https://github.com/iShun05/iRelevo)</p>
+<p align="center"><img src="docs/captura.png" width="900" alt="iNexo con datos de ejemplo"></p>
+**Versión actual:** 0.7.20 · macOS · Apple Silicon
 
-iNexo reúne proyectos, chats, equipos de agentes y terminales. este paquete contiene el código fuente. el apartado de compilación indica cómo generar iNexo.app para Apple Silicon.
+iNexo reúne proyectos, chats, equipos de agentes y terminales. Funciona con las CLI de IA que ya tengas instaladas y con tus propias cuentas.
 
 ## Descargar e instalar
 
-1. Descarga [iNexo.zip](https://github.com/iShun05/Nexo/releases/latest/download/iNexo.zip) con una cuenta que tenga acceso al repositorio privado.
+1. Descarga [iNexo.zip](https://github.com/iShun05/Nexo/releases/latest/download/iNexo.zip).
 2. Descomprime el ZIP y arrastra **iNexo.app** a **Aplicaciones**.
-3. Abre iNexo en un Mac con Apple Silicon. El paquete lleva firma de desarrollo. Si macOS pide verificar esta compilación, revisa el aviso en **Ajustes del Sistema → Privacidad y seguridad**.
+3. Abre iNexo en un Mac con Apple Silicon. El paquete lleva firma local (ad hoc) y no está notarizado. Si macOS pide verificar esta compilación, revisa el aviso en **Ajustes del Sistema → Privacidad y seguridad**.
 
 ## Versiones y código fuente
 
 | Versión | Plataforma | Cambios |
 | --- | --- | --- |
-| [0.7.19](https://github.com/iShun05/Nexo/releases/tag/v0.7.19) **(actual)** | macOS · Apple Silicon | Logo nuevo en matriz de puntos. |
+| [0.7.20](https://github.com/iShun05/Nexo/releases/tag/v0.7.20) **(actual)** | macOS · Apple Silicon | Código abierto (MIT) e imágenes. |
+| [0.7.19](https://github.com/iShun05/Nexo/releases/tag/v0.7.19) | macOS · Apple Silicon | Logo nuevo en matriz de puntos. |
 | [0.7.18](https://github.com/iShun05/Nexo/releases/tag/v0.7.18) | macOS · Apple Silicon | Diseño iNexo: superficie flotante, plano, negro y un solo acento. |
 | [0.7.17](https://github.com/iShun05/Nexo/releases/tag/v0.7.17) | macOS · Apple Silicon | El nombre se escribe iNexo. |
 | [0.7.16](https://github.com/iShun05/Nexo/releases/tag/v0.7.16) | macOS · Apple Silicon | Nuevo nombre inexo, logo en la barra lateral, versión y contacto. |
@@ -159,6 +165,9 @@ Selecciona código o texto y pulsa **Pedir cambio de la selección**. Completa l
 **Buscar y reemplazar**, **Formatear**, **Comprobar sintaxis** e **Historial de este editor** están disponibles en los archivos de texto. Los CSV y TSV pueden editarse por celdas y Markdown tiene vista previa. Word ofrece una vista editable por fragmentos y permite previsualizar reemplazos globales. El visor PDF permite girar páginas y añadir notas. Pulsa sobre la página PDF y escribe para colocar un texto de anotación en ese punto.
 
 **Vista de plegado** permite contraer bloques detectados en código y Markdown. Haz doble clic en una línea para volver al editor en esa posición.
+
+## Licencia
+Código abierto con licencia [MIT](LICENSE). Las dependencias conservan las suyas: [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## Contacto
 

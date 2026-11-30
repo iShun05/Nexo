@@ -1,5 +1,15 @@
 # Historial de Nexo
 
+## 0.7.20 — 2026-11-30
+
+**Añadido**
+
+- Proyecto de código abierto con licencia MIT, logo, imagen de ejemplo y avisos de terceros.
+
+**Archivos y pruebas**
+
+- `LICENSE`, `THIRD_PARTY.md`, `README.md`, `docs/captura.png` (interfaz con datos ficticios). macOS Apple Silicon.
+
 ## 0.7.19 — 2026-11-30
 
 **Cambiado**
